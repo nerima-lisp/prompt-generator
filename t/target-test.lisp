@@ -65,6 +65,19 @@ model_reasoning_effort = \"medium\"~%developer_instructions = \"Say \\\"hi\\\".\
               :to-equal (format nil "## Rules~%~%Ask first.~%~%## Output style~%~%Be brief.~%~%~
 ### Lists~%~%Use them.~%"))))
 
+  (it "writes pi's fields only for pi"
+    (let ((outputs (target-outputs-of "(project :targets ((:pi \"pi\") (:agents-md \"dsh\")))"
+                                      "(command \"c\" :argument-hint \"[x]\" :description \"d\" :pi ((\"disable-model-invocation\" :true)))")))
+      (expect (output-text outputs "pi/skills/c/SKILL.md")
+              :to-equal (format nil "---~%name: c~%description: d~%disable-model-invocation: true~%---~%"))
+      (expect (output-text outputs "dsh/skills/c/SKILL.md")
+              :to-equal (format nil "---~%name: c~%description: d~%---~%"))))
+
+  (it "rejects pi fields that no pi target writes"
+    (expect (target-problems "(project :targets ((:agents-md \"dsh\")))"
+                             "(skill \"s\" :description \"d\" :pi ((\"disable-model-invocation\" :true)))")
+            :to-satisfy (mentions ":pi sets fields, but no :pi target writes this document")))
+
   (it "writes Claude Code's layout at the output root when the project declares no targets"
     (expect (mapcar #'car (target-outputs-of "(project)" "(command \"c\" :argument-hint \"[x]\" :description \"d\")"
                                              "(instructions \"main\" \"Hi.\")"))
@@ -127,7 +140,8 @@ model_reasoning_effort = \"medium\"~%developer_instructions = \"Say \\\"hi\\\".\
             ("(skill \"s\" :description \"d\" :frontmatter ((\"effort\" \"high\")))" "is not one of the skill fields the Agent Skills specification defines")
             ("(skill \"s\" :description \"d\" :frontmatter ((\"metadata\" ((\"version\" 1)))))" "with string values")
             ("(output-style \"o\" :description \"d\" :codex ((\"model\" \"x\")))" "unknown option :CODEX")
-            ("(skill \"s\" :description \"d\" :targets ())" ":targets needs a list of distinct target names"))
+            ("(skill \"s\" :description \"d\" :targets ())" ":targets needs a list of distinct target names")
+            ("(skill \"s\" :description \"d\" :pi ((\"model\" \"x\")))" "is not one of the skill fields pi reads beyond the Agent Skills fields"))
       "rejects the document ~A"
       (text fragment)
     (expect (source-error-message (source-condition text)) :to-satisfy

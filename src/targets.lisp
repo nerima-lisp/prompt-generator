@@ -31,7 +31,9 @@ instruction file."
       (when (member (document-kind document) '(:skill :command))
         (list* (list "name" (document-id document))
                (list "description" (document-option document :description))
-               (document-option document :frontmatter)))))
+               (append (document-option document :frontmatter)
+                       (when (eq (target-format target) :pi)
+                         (document-option document :pi)))))))
 
 (defun toml-string (string)
   "STRING as a TOML basic string."
@@ -131,7 +133,7 @@ of the output style it names, or NIL when there is nothing to write."
                              name (target-format target) kind (eq kind :output-style)))
      (when (null writers)
        (list (format nil "no target writes this ~(~A~)" kind)))
-     (loop for (block format) in '((:claude-code :claude-code) (:codex :codex))
+     (loop for (block format) in '((:claude-code :claude-code) (:codex :codex) (:pi :pi))
            when (and (document-option document block)
                      (notany (lambda (target) (eq (target-format target) format)) writers))
              collect (format nil "~(~S~) sets fields, but no ~(~S~) target writes this document"
@@ -218,7 +220,7 @@ limit it with :targets to claude-code targets"
              (or (and (= n 2) (string= (first parts) "agents") (suffix-p (second parts) ".toml"))
                  (and (= n 4) (string= (first parts) "skills") (string= (third parts) "agents")
                       (string= (fourth parts) "openai.yaml"))))
-            (:agents-md nil))))))
+            ((:pi :agents-md) nil))))))
 
 (defun managed-output-p (path targets)
   "True when PATH, relative to the output root, is a file one of TARGETS or the facts file owns.

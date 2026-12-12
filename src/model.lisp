@@ -134,9 +134,9 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
   (source-path nil :read-only t))
 
 (defstruct (target (:constructor make-target (format name output-style)))
-  "One agent the generator writes files for. FORMAT is :claude-code, :codex, or :agents-md; NAME is
-the output directory, or NIL for the output root; OUTPUT-STYLE is the id of the output style whose
-body a format without output styles appends to its instruction file."
+  "One agent the generator writes files for. FORMAT is :claude-code, :codex, :pi, or :agents-md;
+NAME is the output directory, or NIL for the output root; OUTPUT-STYLE is the id of the output
+style whose body a format without output styles appends to its instruction file."
   (format nil :type keyword :read-only t)
   (name nil :type (or null string) :read-only t)
   (output-style nil :type (or null string) :read-only t))
@@ -146,15 +146,15 @@ body a format without output styles appends to its instruction file."
 
 (defparameter *kinds*
   '((:instructions :required () :optional ())
-    (:skill :required (:description) :optional (:frontmatter :claude-code :codex))
+    (:skill :required (:description) :optional (:frontmatter :claude-code :codex :pi))
     (:reference :required () :optional (:title))
-    (:command :required (:argument-hint :description) :optional (:frontmatter :claude-code :codex))
+    (:command :required (:argument-hint :description) :optional (:frontmatter :claude-code :codex :pi))
     (:agent :required (:description) :optional (:name :claude-code :codex))
     (:output-style :required (:description) :optional (:claude-code))
     (:rule-file :required () :optional (:claude-code)))
   "Each document kind with the options it requires and the options it also accepts. Every kind
 also accepts :max-bytes, :max-lines, and :targets. :frontmatter holds the Agent Skills fields every
-target writes; :claude-code and :codex hold the fields only that agent reads.")
+target writes; :claude-code, :codex, and :pi hold the fields only that agent reads.")
 
 (defparameter *common-options* '(:max-bytes :max-lines :targets))
 

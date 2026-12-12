@@ -1,7 +1,7 @@
 (in-package #:prompt-generator)
 
 ;;; The fields each option block may hold. :frontmatter holds the Agent Skills fields, which every
-;;; target writes into a skill; :claude-code and :codex hold the fields only that agent reads.
+;;; target writes into a skill; :claude-code, :codex, and :pi hold the fields only that agent reads.
 
 (defparameter *agent-skills-doc* "https://agentskills.io/specification#frontmatter")
 
@@ -31,6 +31,14 @@ description.")
             ("model_reasoning_effort" (:enum "ultra" "max" "xhigh" "high" "medium" "low"))))
   "The fields Codex reads for each kind besides those the generator writes.")
 
+(defparameter *pi-doc*
+  "https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/skills.md")
+
+(defparameter *pi-fields*
+  '((:skill ("disable-model-invocation" :boolean))
+    (:command ("disable-model-invocation" :boolean)))
+  "The SKILL.md fields pi reads besides the Agent Skills fields.")
+
 (defun shared-field-p (kind key)
   (and (member kind '(:skill :command))
        (assoc key *agent-skills-fields* :test #'string=)))
@@ -43,7 +51,8 @@ description.")
                                (or (shared-field-p kind (first field))
                                    (member (first field) '("name" "description") :test #'string=)))
                              (cdr (assoc kind *frontmatter-fields*))))
-    (:codex (cdr (assoc kind *codex-fields*)))))
+    (:codex (cdr (assoc kind *codex-fields*)))
+    (:pi (cdr (assoc kind *pi-fields*)))))
 
 (defun block-source (block kind)
   "Who defines BLOCK's fields for KIND, and where."
@@ -51,7 +60,8 @@ description.")
     (:frontmatter (values "the Agent Skills specification defines" *agent-skills-doc*))
     (:claude-code (values "Claude Code reads beyond the Agent Skills fields"
                           (cdr (assoc kind *claude-docs*))))
-    (:codex (values "Codex reads" (cdr (assoc kind *codex-docs*))))))
+    (:codex (values "Codex reads" (cdr (assoc kind *codex-docs*))))
+    (:pi (values "pi reads beyond the Agent Skills fields" *pi-doc*))))
 
 (defun block-field-errors (block kind entries)
   "Why each of ENTRIES, written in a KIND document's BLOCK option, is not a documented field of
@@ -73,10 +83,12 @@ that block with a value of its type."
      :kinds (:instructions :skill :reference :command :agent :output-style :rule-file))
     (:codex :instruction-file "AGENTS.md"
      :kinds (:instructions :skill :reference :command :agent))
+    (:pi :instruction-file "AGENTS.md"
+     :kinds (:instructions :skill :reference :command))
     (:agents-md :instruction-file "AGENTS.md"
      :kinds (:instructions :skill :reference :command)))
-  "Each output format with the file its instructions go to and the kinds it writes. Codex and
-AGENTS.md readers have no output styles, so a target of those formats appends the body of the
+  "Each output format with the file its instructions go to and the kinds it writes. Codex, pi, and
+other AGENTS.md readers have no output styles, so a target of those formats appends the body of the
 output style it names to its instruction file instead.")
 
 (defun format-kinds (format)

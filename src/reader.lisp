@@ -312,7 +312,7 @@ would join the two; merge them or put text between them" item))
               (unless (and (consp value) (every #'stringp value)
                            (= (length value) (length (remove-duplicates value :test #'string=))))
                 (source-fail path ":targets needs a list of distinct target names")))
-             ((:frontmatter :claude-code :codex)
+             ((:frontmatter :claude-code :codex :pi)
               (unless (map-value-p value)
                 (source-fail path "~(~S~) needs a list of (\"key\" value) entries with distinct ~
 keys made of letters, digits, - and _; a value is a one-line string, :true, :false, an integer, a ~

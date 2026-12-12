@@ -7,7 +7,8 @@ each entry is `(format "name")`, and the target writes its files under the direc
 (project
   :targets ((:claude-code "claude-code")
             (:codex "codex" :output-style "strict")
-            (:agents-md "pi" :output-style "strict")))
+            (:pi "pi" :output-style "strict")
+            (:agents-md "other" :output-style "strict")))
 ```
 
 A project without `:targets` has one Claude Code target that writes at the output root.
@@ -18,11 +19,12 @@ A project without `:targets` has one Claude Code target that writes at the outpu
 |---|---|---|---|
 | `:claude-code` | `CLAUDE.md` | every kind | Claude Code |
 | `:codex` | `AGENTS.md` | instructions, skills, references, commands, agents | Codex |
-| `:agents-md` | `AGENTS.md` | instructions, skills, references, commands | agents that read `AGENTS.md` and Agent Skills |
+| `:pi` | `AGENTS.md` | instructions, skills, references, commands | pi |
+| `:agents-md` | `AGENTS.md` | instructions, skills, references, commands | other agents that read `AGENTS.md` and Agent Skills |
 
 Each target writes these paths under its directory:
 
-| Kind | `:claude-code` | `:codex` | `:agents-md` |
+| Kind | `:claude-code` | `:codex` | `:pi`, `:agents-md` |
 |---|---|---|---|
 | instructions | `CLAUDE.md` | `AGENTS.md` | `AGENTS.md` |
 | skill `s` | `skills/s/SKILL.md` | `skills/s/SKILL.md`, plus `skills/s/agents/openai.yaml` when `:codex` is set | `skills/s/SKILL.md` |
@@ -33,11 +35,11 @@ Each target writes these paths under its directory:
 | rule file `r` | `rules/r.md` | | |
 
 A target writes every instruction document it writes into its one instruction file, in source
-path order, separated by a blank line. Codex and other `AGENTS.md` readers have no output
+path order, separated by a blank line. Codex, pi, and other `AGENTS.md` readers have no output
 styles, so a target of those formats that names `:output-style` appends that style's body to the
 instruction file under the heading `## Output style`, its sections one level deeper.
 
-Codex and `AGENTS.md` readers load a command as a skill, so those targets write a command with
+Codex, pi, and other `AGENTS.md` readers load a command as a skill, so those targets write a command with
 the skill fields `name` and `description` instead of Claude Code's `argument-hint`.
 
 A Codex agent is a TOML file with `name`, `description`, the agent's `:codex` fields, and the
@@ -78,6 +80,16 @@ Not supported: `dependencies` in `agents/openai.yaml`, and the agent fields
 `model_reasoning_summary`, `model_verbosity`, `features.*`, and `skills.*`, whose accepted values
 the pages above do not list.
 
+## pi fields
+
+`:pi` holds the SKILL.md fields pi reads beyond the Agent Skills fields, following [pi's skills
+documentation](https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/skills.md),
+read in December 2026. Only `:pi` targets write them.
+
+| Field | Type |
+|---|---|
+| `disable-model-invocation` | boolean |
+
 ## Checks
 
 | Check | Example message |
@@ -86,7 +98,7 @@ the pages above do not list.
 | A named output style exists | `target "codex" names missing output style "gone"` |
 | `:targets` names declared targets that write the kind | `:targets names "pi", whose format :agents-md does not write a agent` |
 | Some target writes each document | `no target writes this output-style` |
-| `:claude-code` and `:codex` are set only where such a target writes the document | `:codex sets fields, but no :codex target writes this document` |
+| `:claude-code`, `:codex`, and `:pi` are set only where such a target writes the document | `:codex sets fields, but no :codex target writes this document` |
 | Claude Code substitutions go only to Claude Code targets | `uses Claude Code substitutions, which target "codex" would leave as text; ...` |
 | A target that writes a reference writes its skill | `target "codex" writes this reference but not its skill` |
 | A link points to a document the same target writes | `links to skill "t", which target "codex" does not write` |

@@ -14,9 +14,9 @@ the document is in [Targets](targets.md).
 | Form | Source file | Required options | Other options |
 |---|---|---|---|
 | `(instructions "main" ...)` | `instructions/main.lisp` | | |
-| `(skill "testing" ...)` | `skills/testing/SKILL.lisp` | `:description` | `:frontmatter`, `:claude-code`, `:codex` |
+| `(skill "testing" ...)` | `skills/testing/SKILL.lisp` | `:description` | `:frontmatter`, `:claude-code`, `:codex`, `:pi` |
 | `(reference "review/tests" ...)` | `skills/review/references/tests.lisp` | | `:title` |
-| `(command "ask" ...)` | `commands/ask/SKILL.lisp` | `:argument-hint`, `:description` | `:frontmatter`, `:claude-code`, `:codex` |
+| `(command "ask" ...)` | `commands/ask/SKILL.lisp` | `:argument-hint`, `:description` | `:frontmatter`, `:claude-code`, `:codex`, `:pi` |
 | `(agent "review" ...)` | `agents/review.lisp` | `:description` | `:name`, `:claude-code`, `:codex` |
 | `(output-style "strict" ...)` | `output-styles/strict.lisp` | `:description` | `:claude-code` |
 | `(rule-file "api" ...)` | `rules/api.lisp` | | `:claude-code` |
@@ -43,7 +43,7 @@ the agents that read it:
   specification](https://agentskills.io/specification#frontmatter) (`license`, `compatibility`,
   `metadata`, `allowed-tools`), which every target writes into a skill or command.
 - `:claude-code` holds the fields only Claude Code reads; see [Claude Code files](claude-code.md).
-- `:codex` holds the fields only Codex reads; see [Targets](targets.md).
+- `:codex` and `:pi` hold the fields only Codex or pi reads; see [Targets](targets.md).
 
 Keys within one list are distinct, and the Claude Code frontmatter cannot set a field twice. A
 value is one of:
