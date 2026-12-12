@@ -2,7 +2,7 @@
 
 ```text
 prompt-generator generate|check [SOURCE [OUTPUT]]
-prompt-generator mutants [SOURCE] [--limit N]
+prompt-generator mutants [SOURCE] [--limit N] [--jobs J]
 ```
 
 `SOURCE` defaults to `src` and `OUTPUT` to the current directory.
@@ -51,9 +51,11 @@ hide a gap. A defect of an untargeted class counts as caught when any check repo
 writes no files. The sources must
 pass validation first; otherwise it prints their problems to standard error and exits 1.
 
-Each class of defect contributes at most `N` mutants, 50 by default, taken in source order. Each
-class prints one row with its mutant, caught, and survived counts to standard output, or `-` when
-the class is disabled because what it needs, listed under "Enabled when" below, is absent:
+Each class of defect contributes at most `N` mutants, 50 by default, taken in source order.
+`--jobs J` selects the number of worker threads; by default it uses the online processor count,
+or one if that count is unavailable. Each class prints one row with its mutant, caught, and survived
+counts to standard output, or `-` when the class is disabled because what it needs, listed under
+"Enabled when" below, is absent:
 
 ```text
 class mutants caught survived
@@ -98,6 +100,6 @@ never change the exit status.
 |---|---|
 | 0 | Success. For `check`, the output is current. |
 | 1 | A source is invalid, for `check` the output is stale, or for `mutants` a targeted defect survives or a targeted class has no mutants. |
-| 2 | Usage error, including a `--limit` that is not a positive integer, or `SOURCE` is not a directory. |
+| 2 | Usage error, including a `--limit` or `--jobs` that is not a positive integer, or `SOURCE` is not a directory. |
 
 `--help` prints the usage and exits 0.

@@ -446,31 +446,49 @@ kind to name instead."
                   (funcall validator documents project))
     (source-error (condition) (list (princ-to-string condition)))))
 
-(defun run-mutants (entries &key (limit 50) (validator #'validate))
+(defun run-mutants (entries &key (limit 50) (validator #'validate)
+                              (jobs (max 1 (sb-alien:alien-funcall
+                                            (sb-alien:extern-alien "sysconf" (function sb-alien:long sb-alien:int))
+                                            sb-unix:sc-nprocessors-onln))))
   "Mutation analysis of the source ENTRIES, each (label . form). Returns the baseline problems
 when there are any; otherwise NIL and a list of (class targeted enabled mutants survivors), where
 each survivor is (label description)."
-  (let ((baseline (mutant-messages entries validator)))
-    (if baseline
-        (values baseline '())
-        (multiple-value-bind (documents project) (parse-sources entries)
-          (values
-           '()
-           (with-project-values (project)
-             (loop for class in (mutant-classes)
-                   for enabled = (and (funcall (mutant-class-enabled class) documents project) t)
-                   for mutants = (and enabled
-                                      (funcall (mutant-class-build class) entries documents project
-                                               limit))
-                   collect (list (mutant-class-name class) (mutant-class-targeted class) enabled
-                                 (length mutants)
-                                 (loop with targeted = (mutant-class-targeted class)
-                                       for (nil label description mutated) in mutants
-                                       for messages = (mutant-messages mutated validator)
-                                       unless (if targeted
-                                                  (find targeted messages :test #'search)
-                                                  messages)
-                                         collect (list label description))))))))))
+  (labels ((messages-for (mutants)
+             (let* ((items (coerce mutants 'vector))
+                    (results (make-array (length items)))
+                    (next 0)
+                    (lock (sb-thread:make-mutex)))
+               (flet ((work ()
+                        (loop for index = (sb-thread:with-mutex (lock) (prog1 next (incf next)))
+                              while (< index (length items))
+                              do (setf (aref results index)
+                                       (handler-case
+                                           (cons :ok (mutant-messages (fourth (aref items index)) validator))
+                                         (error (condition) (cons :error condition)))))))
+                 (let ((threads (loop repeat (min jobs (length items))
+                                      collect (sb-thread:make-thread #'work))))
+                   (mapc #'sb-thread:join-thread threads)))
+               (loop for result across results
+                     collect (if (eq (car result) :error)
+                                 (error (cdr result))
+                                 (cdr result))))))
+    (let ((baseline (mutant-messages entries validator)))
+      (if baseline
+          (values baseline '())
+          (multiple-value-bind (documents project) (parse-sources entries)
+            (values '()
+                    (with-project-values (project)
+                      (loop for class in (mutant-classes)
+                            for enabled = (and (funcall (mutant-class-enabled class) documents project) t)
+                            for mutants = (and enabled (funcall (mutant-class-build class) entries documents project limit))
+                            for results = (messages-for mutants)
+                            collect (list (mutant-class-name class) (mutant-class-targeted class) enabled
+                                          (length mutants)
+                                          (loop with targeted = (mutant-class-targeted class)
+                                                for (nil label description nil) in mutants
+                                                for messages in results
+                                                unless (if targeted (find targeted messages :test #'search) messages)
+                                                  collect (list label description)))))))))))
 
 (defun report-mutants (rows stream)
   "Write the table of ROWS and the targeted survivors to STREAM. Returns true when every enabled

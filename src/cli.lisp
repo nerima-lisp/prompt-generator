@@ -2,13 +2,14 @@
 
 (defparameter *usage*
   "Usage: prompt-generator generate|check [SOURCE [OUTPUT]]
-       prompt-generator mutants [SOURCE] [--limit N]
+       prompt-generator mutants [SOURCE] [--limit N] [--jobs J]
 
   generate  Write the Markdown for the sources in SOURCE (default src) into OUTPUT
             (default .), and delete managed Markdown that no source produces.
   check     Exit 1 when a source is invalid or OUTPUT differs from what generate writes.
   mutants   Seed defects into the sources in SOURCE, at most N (default 50) of each class,
             and exit 1 when the checks miss a defect of a class they target.
+            Validate with J workers (default: online processor count).
 
 Exit status: 0 success, 1 invalid sources, stale output, or a missed defect, 2 usage
 error.")
@@ -23,23 +24,23 @@ error.")
   (uiop:parse-native-namestring (if (uiop:string-suffix-p string "/") string (format nil "~A/" string))))
 
 (defun mutants-arguments (arguments)
-  "The source argument and limit of the mutants ARGUMENTS, or NIL when they are not valid."
-  (let ((source "src") (limit 50) (sources 0))
+  "Return source, limit and optional worker count for ARGUMENTS, or NIL on invalid input."
+  (let ((source "src") (limit 50) (jobs nil) (sources 0))
     (loop while arguments
           do (let ((argument (pop arguments)))
-               (cond ((string= argument "--limit")
+               (cond ((member argument '("--limit" "--jobs") :test #'string=)
                       (let ((value (and arguments
                                         (every #'digit-char-p (first arguments))
                                         (plusp (length (first arguments)))
                                         (parse-integer (pop arguments)))))
                         (unless (and value (plusp value)) (return-from mutants-arguments nil))
-                        (setf limit value)))
+                        (if (string= argument "--limit") (setf limit value) (setf jobs value))))
                      ((< sources 1) (setf source argument) (incf sources))
                      (t (return-from mutants-arguments nil)))))
-    (list source limit)))
+    (list source limit jobs)))
 
 (defun run-mutants-command (arguments stdout stderr validator)
-  (destructuring-bind (&optional source-argument limit) (mutants-arguments arguments)
+  (destructuring-bind (&optional source-argument limit jobs) (mutants-arguments arguments)
     (let ((source (and source-argument (directory-argument source-argument))))
       (cond ((null source) (format stderr "~A~%" *usage*) 2)
             ((not (uiop:directory-exists-p source))
@@ -48,7 +49,8 @@ error.")
             (t
              (handler-case
                  (multiple-value-bind (baseline rows)
-                     (run-mutants (read-source-forms source) :limit limit :validator validator)
+                     (apply #'run-mutants (read-source-forms source) :limit limit :validator validator
+                            (when jobs (list :jobs jobs)))
                    (cond (baseline (report-problems baseline stderr) 1)
                          ((report-mutants rows stdout) 0)
                          (t 1)))
