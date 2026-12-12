@@ -27,6 +27,7 @@ files that coding agents load."
    (:file "constraints")
    (:file "targets")
    (:file "validate")
+   (:file "prose")
    (:file "tree")
    (:file "cli"))
   :build-operation "program-op"
@@ -58,6 +59,7 @@ files that coding agents load."
    (:file "constraint-test")
    (:file "target-test")
    (:file "principle-test")
+   (:file "prose-test")
    (:file "tree-test")
    (:file "cli-test"))
   :perform (test-op (operation system)

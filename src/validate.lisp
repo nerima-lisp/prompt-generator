@@ -316,7 +316,7 @@ other lines continue one, which a numbered item interrupts only when it is numbe
             collect (format nil "~A follows other text without a space, so Claude Code would not run ~
 it" shell))))
 
-(defun document-errors (document documents targets)
+(defun document-errors (document documents targets titles)
   (append
    (let ((source (document-source-path document)))
      (when (and source (string/= source (mirrored-source-path document)))
@@ -327,6 +327,8 @@ it" shell))))
        (unless (find-document documents :skill skill)
          (list (format nil "reference belongs to missing skill ~S" skill)))))
    (ref-errors document documents)
+   (ref-name-errors document documents)
+   (plain-mention-errors document titles)
    (link-errors document documents)
    (claude-reference-errors document documents)
    (substitution-errors document
@@ -405,13 +407,14 @@ however the Markdown wraps it."
   "Every problem in DOCUMENTS and PROJECT as a list of messages, each prefixed with the source
 path it concerns. An empty list means the sources can be generated."
   (let ((*facts* (and project (project-facts project)))
-        (*principles* (and project (project-principles project))))
+        (*principles* (and project (project-principles project)))
+        (titles (section-title-index documents)))
     (append
      (duplicate-errors documents)
      (loop for document in documents
            append (mapcar (lambda (message)
                             (format nil "~@[~A: ~]~A" (document-source-path document) message))
-                          (document-errors document documents (project-target-list project))))
+                          (document-errors document documents (project-target-list project) titles)))
      (unused-fact-errors documents project)
      (unused-principle-errors documents project)
      (repeated-sentence-errors documents project)

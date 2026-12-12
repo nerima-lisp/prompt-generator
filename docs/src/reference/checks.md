@@ -51,6 +51,8 @@ These are collected across all sources and reported together:
 | Headings stop at level six | `section "7" is a level-7 heading; Markdown stops at 6` |
 | Sibling sections have distinct titles | `two sibling sections are titled "A"` |
 | ... and exactly one section in it | `ref to missing section "Tone" in ...`, `ref to section "Same" is ambiguous: 2 sections in ...` |
+| A section is named with `ref`, not in plain text. Plain text is the strings a source writes, outside code spans; it excludes what `ref` and other forms render and section titles. A quoted string that equals a section title, ignoring case and line wrapping, is reported, and so is a title that contains `_` written as a whole word without quotes | `names section "hard_rules" of instructions "main" in plain text; write (ref :instructions "main" "hard_rules")` |
+| The document name written directly before a `ref` matches it. The forms checked are `<name> skill's`, `<name> skill,`, `<name> command's`, and `<name> agent's`, where the name and the kind word must both match, and `<name>'s`, where a name that is some document's id must match. A line break counts as a space, and `’` as `'` | `calls the skill of ref "Choosing" "review skill's"; the ref names skill "testing"` |
 | A used fact is defined | `fact "x" is not defined in the project` |
 | A defined fact is used | `fact "x" is not used by any document` |
 | A cited principle is declared, spelled as declared | `principle "Postel's law" is not declared in the project`, `principle "parse, don't validate" is not declared in the project; the declared name is "Parse, don't validate"` |
