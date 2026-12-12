@@ -274,9 +274,7 @@ writes bare, in its plain text."
                      while start
                      for name-start = (+ start (length "references/"))
                      for end = (search ".md" text :start2 name-start)
-                     when (and end (id-segment-p (subseq text name-start end))
-                               (<= (+ end 3) (length text))
-                               (string= ".md" text :start2 end :end2 (+ end 3)))
+                     when (and end (id-segment-p (subseq text name-start end)))
                        append
                        (let* ((path (subseq text start (+ end 3)))
                               (name (subseq text name-start end))
@@ -326,22 +324,21 @@ writes bare, in its plain text."
   (let ((percent (and project (project-similar-sentence-percent project)))
         (limit (and project (project-unique-sentence-words project))))
     (when (and percent limit)
-      (let* ((units (coerce
-                     (loop for document in documents
-                           append (loop for sentence in (cdr (assoc document sentence-cache :test #'eq))
-                                        when (>= (word-count sentence) limit)
-                                          collect (cl-text-similarity-kit:make-unit
-                                                   :group document :location (cons document sentence)
-                                                   :text sentence :tokens (cl-text-similarity-kit:words sentence))))
-                     'vector))
-             (pairs (cl-text-similarity-kit:search-pairs (coerce units 'list)
-                                                        :measure :content :scope :all
-                                                        :threshold (/ percent 100))))
+      (let* ((units (loop for document in documents
+                          append (loop for sentence in (cdr (assoc document sentence-cache :test #'eq))
+                                       when (>= (word-count sentence) limit)
+                                       collect (cl-text-similarity-kit:make-unit
+                                                :group document :location (cons document sentence)
+                                                :text sentence :tokens (cl-text-similarity-kit:words sentence)))))
+             (pairs (cl-text-similarity-kit:search-pairs units
+                                                         :measure :content :scope :all
+                                                         :threshold (/ percent 100)))
+             (unit-vector (coerce units (quote vector))))
         (loop for pair in pairs
               for first = (cl-text-similarity-kit:unit-location
-                           (aref units (cl-text-similarity-kit:pair-first pair)))
+                           (aref unit-vector (cl-text-similarity-kit:pair-first pair)))
               for second = (cl-text-similarity-kit:unit-location
-                            (aref units (cl-text-similarity-kit:pair-second pair)))
+                            (aref unit-vector (cl-text-similarity-kit:pair-second pair)))
               for document = (car first)
               for other = (car second)
               for sentence = (cdr first)
@@ -352,10 +349,10 @@ writes bare, in its plain text."
                           (format nil "~@[~A: ~]~A has two sentences ~D% similar, over :similar-sentence-percent ~D: ~S and ~S; keep one"
                                   (source-location (document-source-path other) sentence)
                                   (document-label other) percent-score percent sentence other-sentence)
-                          (format nil "~@[~A: ~]~A has a sentence ~D% similar to one in ~A, over :similar-sentence-percent ~D: ~S and ~S; keep it in one document and refer to it from the other"
-                                  (source-location (document-source-path other) other-sentence)
-                                  (document-label other) percent-score (document-label document)
-                                  percent other-sentence sentence)))))))
+                        (format nil "~@[~A: ~]~A has a sentence ~D% similar to one in ~A, over :similar-sentence-percent ~D: ~S and ~S; keep it in one document and refer to it from the other"
+                                (source-location (document-source-path other) other-sentence)
+                                (document-label other) percent-score (document-label document)
+                                percent other-sentence sentence)))))))
 (defun shared-phrase-units (documents)
   (labels ((unit-for (document parts)
                  (multiple-value-bind (text origins)

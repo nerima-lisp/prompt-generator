@@ -209,3 +209,41 @@ skill’s \"")
            (messages (remove-if-not (lambda (s) (search "before ref" s)) (validate (list a instructions) project))))
       (expect messages :to-equal (list "agents/a.lisp:3: writes CLAUDE.md before ref \"hard_rules\", but target \"codex\" writes the instructions as AGENTS.md; drop the file name"))
       (expect (remove-if-not (lambda (s) (search "before ref" s)) (validate (list a instructions))) :to-equal nil))))
+(describe "G5 and G6 regression boundaries"
+  (it "ignores an instructions filename in a document excluded from the codex target"
+    (let* ((project (location-source "(project :targets ((:claude-code \"claude-code\") (:codex \"codex\")))" "project.lisp"))
+           (doc (location-source "(agent \"a\" :description \"A.\" :targets (\"claude-code\") \"CLAUDE.md \" (ref :instructions \"main\" \"Rules\"))" "agents/a.lisp")))
+      (expect (remove-if-not (lambda (s) (search "before ref" s)) (validate (list doc) project)) :to-equal nil)))
+  (it "ignores a filename before a ref to a skill"
+    (let* ((project (location-source "(project :targets ((:codex \"codex\")))" "project.lisp"))
+           (doc (location-source "(agent \"a\" :description \"A.\" \"CLAUDE.md \" (ref :skill \"s\" \"Rules\"))" "agents/a.lisp")))
+      (expect (remove-if-not (lambda (s) (search "before ref" s)) (validate (list doc) project)) :to-equal nil)))
+  (it "finds a reference path in a later string of the run"
+    (let* ((doc (location-source (format nil "(agent \"e\" :description \"E.\"~%\"First \"~%\"references/gone.md\")") "agents/e.lisp"))
+           (message (find-if (lambda (s) (search "names references/" s)) (validate (list doc)))))
+      (expect message :to-equal "agents/e.lisp:3: names references/gone.md, which no reference generates")))
+  (it "locates a shared phrase in a later string of the run"
+    (let* ((project (location-source "(project :shared-phrase-words 4)" "project.lisp"))
+           (a (location-source "(agent \"a\" :description \"A.\" \"alpha beta gamma delta\")" "agents/a.lisp"))
+           (d (location-source (format nil "(agent \"d\" :description \"D.\"~%\"extra \"~%\"alpha beta gamma delta\")") "agents/d.lisp"))
+           (message (find-if (lambda (s) (search " shares " s)) (validate (list a d) project))))
+      (expect message :to-equal "agents/d.lisp:3: agent \"d\" shares 1 run of 4 words with agent \"a\", such as \"alpha beta gamma delta\"; keep the text in one document and refer to it from the other")))
+  (it "does not count link text as shared prose"
+    (let* ((project (location-source "(project :shared-phrase-words 4)" "project.lisp"))
+           (a (location-source "(agent \"a\" :description \"A.\" \"alpha beta gamma delta\")" "agents/a.lisp"))
+           (b (location-source "(agent \"b\" :description \"B.\" (link \"https://example.org\" \"alpha beta gamma delta\"))" "agents/b.lisp")))
+      (expect (remove-if-not (lambda (s) (search " shares " s)) (validate (list a b) project)) :to-equal nil)))
+  (it "quotes the first of multiple shared runs"
+    (let* ((project (location-source "(project :shared-phrase-words 4)" "project.lisp"))
+           (a (location-source "(agent \"a\" :description \"A.\" \"alpha beta gamma delta `x` red green blue gold\")" "agents/a.lisp"))
+           (b (location-source "(agent \"b\" :description \"B.\" \"alpha beta gamma delta `x` red green blue gold\")" "agents/b.lisp"))
+           (message (find-if (lambda (s) (search " shares " s)) (validate (list a b) project))))
+      (expect message :to-equal "agents/b.lisp:1: agent \"b\" shares 2 runs of 4 words with agent \"a\", such as \"alpha beta gamma delta\"; keep the text in one document and refer to it from the other")))
+  (it "recognizes a newline between an instructions filename and ref"
+    (let* ((project (location-source "(project :targets ((:codex \"codex\")))" "project.lisp"))
+           (doc (location-source (format nil "(agent \"a\" :description \"A.\"~%~%\"CLAUDE.md~%\" (ref :instructions \"main\" \"Rules\"))") "agents/a.lisp"))
+           (message (find-if (lambda (s) (search "before ref" s)) (validate (list doc) project))))
+      (expect message :to-equal "agents/a.lisp:3: writes CLAUDE.md before ref \"Rules\", but target \"codex\" writes the instructions as AGENTS.md; drop the file name")))
+  (it "ignores paths with invalid reference filename segments"
+    (let* ((doc (location-source "(agent \"a\" :description \"A.\" \"references/-bad.md references/bad!name.md\")" "agents/a.lisp")))
+      (expect (remove-if-not (lambda (s) (search "names references/" s)) (validate (list doc))) :to-equal nil))))

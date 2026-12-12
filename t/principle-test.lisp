@@ -221,8 +221,24 @@ word lists, by comparing every pair."
               :to-be expected)))
 
   (it "reaches an exact content-word threshold"
-    (expect (similar-pairs '((("alpha" "alpha" "alpha")) (("alpha" "beta" "beta"))) 3 50)
-            :to-equal 1))
+    (let ((count (messages-with "50% similar"
+                                (principle-problems "(project :unique-sentence-words 3 :similar-sentence-percent 50)"
+                                                    "(skill \"a\" :description \"d\" \"Alpha alpha alpha.\")"
+                                                    "(skill \"b\" :description \"d\" \"Alpha beta beta.\")"))))
+      (expect count :to-equal 1)
+      (when (= count 1) (sentence-reach "at P"))))
+  (it-each ((58 11 "58% similar") (55 12 "56% similar"))
+      "prints the truncated similarity at threshold ~D" (percent unique expected)
+    (flet ((sentence (prefix count)
+             (format nil "~{~A~^ ~}."
+                     (append (loop for i from 1 to 29 collect (format nil "w~D" i))
+                             (loop for i from 1 to count collect (format nil "~A~D" prefix i))))))
+      (expect (messages-with expected
+                             (principle-problems
+                              (format nil "(project :unique-sentence-words 5 :similar-sentence-percent ~D)" percent)
+                              (format nil "(skill \"a\" :description \"d\" ~S)" (sentence "a" 10))
+                              (format nil "(skill \"b\" :description \"d\" ~S)" (sentence "b" unique))))
+              :to-equal 1)))
 
   (it-each (("same document") ("exact repeat") ("at P") ("above P") ("below P"))
       "reached the input class ~A"
