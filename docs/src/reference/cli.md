@@ -21,10 +21,10 @@ delete agents/old.md
 When a check fails, it writes and deletes nothing, prints each problem and a count to standard
 error, and exits 1.
 
-A managed file is one of the shapes the generator writes: `instructions/*.md`,
-`skills/*/SKILL.md`, `skills/*/references/*.md`, `commands/*/SKILL.md`, `agents/*.md`,
-`output-styles/*.md`, and `facts.json`. Other files, such as a skill's scripts, are never
-touched.
+A managed file is `facts.json` or one of the paths a target's format writes under the target's
+directory, listed in [Targets](../guide/targets.md): for example `CLAUDE.md`, `AGENTS.md`,
+`skills/*/SKILL.md`, `skills/*/references/*.md`, `commands/*.md`, and `agents/*.toml`. Other
+files, such as a skill's scripts, are never touched.
 
 ## check
 

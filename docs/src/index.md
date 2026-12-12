@@ -1,8 +1,9 @@
 # prompt-generator
 
 `prompt-generator` turns prompt sources written as Lisp data into the Markdown files that coding
-agents load: instructions (`CLAUDE.md`), Agent Skills (`SKILL.md` and its references), slash
-commands, subagent definitions, and output styles. It runs on SBCL and has no runtime
+agents load: instructions (`CLAUDE.md` or `AGENTS.md`), Agent Skills (`SKILL.md` and its
+references), slash commands, subagent definitions, and output styles, in the layout of each agent
+the project targets: Claude Code, Codex, or any agent that reads `AGENTS.md`. It runs on SBCL and has no runtime
 dependencies.
 
 Prompts edited by hand drift: a section is renamed while another file still points to it, a

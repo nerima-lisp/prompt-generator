@@ -29,8 +29,8 @@ lines\"))" "one-line title")
             ("(skill \"x\" :description \"d\" :frontmatter ((\"k\" \"v\") (\"k\" \"w\")))" ":frontmatter needs")
             ("(skill \"x\" :description \"d\" :frontmatter ((\"k\" \"a
 b\")))" ":frontmatter needs")
-            ("(skill \"x\" :description \"d\" :frontmatter ((\"name\" \"other\")))" "already sets")
-            ("(command \"c\" :argument-hint \"[a]\" :description \"d\" :frontmatter ((\"argument-hint\" \"x\")))" "already sets")
+            ("(skill \"x\" :description \"d\" :frontmatter ((\"name\" \"other\")))" "\"name\" is not one of the skill fields")
+            ("(command \"c\" :argument-hint \"[a]\" :description \"d\" :claude-code ((\"argument-hint\" \"x\")))" "sets \"argument-hint\" twice")
             ("(skill \"x\" :description \"d\" . \"s\")" "dotted list")
             ("(skill \"x\" :description \"d\" #1=(section \"A\" #1#))" "#= is not allowed"))
       "rejects ~S"

@@ -308,12 +308,16 @@ would join the two; merge them or put text between them" item))
              ((:max-bytes :max-lines)
               (unless (typep value '(integer 1))
                 (source-fail path "option ~S needs a positive integer" key)))
-             (:frontmatter
+             (:targets
+              (unless (and (consp value) (every #'stringp value)
+                           (= (length value) (length (remove-duplicates value :test #'string=))))
+                (source-fail path ":targets needs a list of distinct target names")))
+             ((:frontmatter :claude-code :codex)
               (unless (map-value-p value)
-                (source-fail path ":frontmatter needs a list of (\"key\" value) entries with distinct ~
+                (source-fail path "~(~S~) needs a list of (\"key\" value) entries with distinct ~
 keys made of letters, digits, - and _; a value is a one-line string, :true, :false, an integer, a ~
-list of entries, or a list of those values"))
-              (let ((errors (frontmatter-field-errors kind value)))
+list of entries, or a list of those values" key))
+              (let ((errors (block-field-errors key kind value)))
                 (when errors (source-fail path "~{~A~^; ~}" errors)))))))
 
 (defun parse-document (path kind form)
@@ -331,7 +335,7 @@ list of entries, or a list of those values"))
                (keys (mapcar #'first (document-frontmatter document)))
                (repeated (find-if (lambda (key) (> (count key keys :test #'string=) 1)) keys)))
           (when repeated
-            (source-fail path ":frontmatter sets ~S, which the document already sets" repeated))
+            (source-fail path "the frontmatter sets ~S twice" repeated))
           (let ((errors (frontmatter-relation-errors document)))
             (when errors (source-fail path "~{~A~^; ~}" errors)))
           document)))))
@@ -396,14 +400,28 @@ list of entries, or a list of those values"))
           (source-fail path "constraint ~S needs one string that gives its reason" id))
         (make-constraint id kinds ids verdict subject values (first body))))))
 
+(defun parse-target (path form)
+  (destructuring-bind (&optional format name &rest options) (uiop:ensure-list form)
+    (unless (and (assoc format *formats*) (stringp name) (id-segment-p name)
+                 (or (null options)
+                     (and (eq (first options) :output-style) (= (length options) 2)
+                          (stringp (second options)) (id-segment-p (second options)))))
+      (source-fail path "target ~S is not (<format> \"<name>\" [:output-style \"<id>\"]), where ~
+format is one of ~{~S~^, ~}" form (mapcar #'first *formats*)))
+    (when (and options (eq format :claude-code))
+      (source-fail path "target ~S: Claude Code reads output styles itself, so :output-style ~
+applies only to the other formats" name))
+    (make-target format name (second options))))
+
 (defun parse-project (path form)
   (multiple-value-bind (options body)
       (split-options path (rest form) '(:description-budget :facts :actions :exhaustive :dimensions
-                                        :require :forbid :constraints :exhaustive-kinds))
+                                        :require :forbid :constraints :exhaustive-kinds :targets))
     (when body
       (source-fail path "project takes only options, got ~S" body))
     (destructuring-bind (&key description-budget facts actions exhaustive dimensions
-                           ((:require required)) ((:forbid forbidden)) constraints exhaustive-kinds)
+                           ((:require required)) ((:forbid forbidden)) constraints exhaustive-kinds
+                           targets)
         options
       (unless (typep description-budget '(or null (integer 0)))
         (source-fail path ":description-budget needs a non-negative integer"))
@@ -436,6 +454,11 @@ phrase is not blank"))
       (unless (and (keyword-set-p exhaustive-kinds)
                    (every (lambda (kind) (assoc kind *kinds*)) exhaustive-kinds))
         (source-fail path ":exhaustive-kinds needs a list of distinct document kinds"))
+      (unless (listp targets)
+        (source-fail path ":targets needs a list of (<format> \"<name>\" ...) entries"))
+      (let ((names (mapcar (lambda (form) (second (uiop:ensure-list form))) targets)))
+        (when (/= (length names) (length (remove-duplicates names :test #'equal)))
+          (source-fail path ":targets names a target twice")))
       (make-project :description-budget description-budget
                     :facts (parse-facts path facts)
                     :actions actions
@@ -445,6 +468,7 @@ phrase is not blank"))
                     :forbidden-phrases forbidden
                     :constraints (mapcar (lambda (form) (parse-constraint path form)) constraints)
                     :exhaustive-kinds exhaustive-kinds
+                    :targets (mapcar (lambda (form) (parse-target path form)) targets)
                     :source-path path))))
 
 (defun parse-form (form &optional path)

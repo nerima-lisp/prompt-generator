@@ -11,6 +11,7 @@
 ;;;   :names            a one-line string, or a list of one-line strings rendered as a YAML list
 ;;;   :model            a model alias, inherit, or a full model id starting with claude-
 ;;;   :map              a free-form map of ("key" value) entries
+;;;   :string-map       a map whose values are strings
 ;;;   (:map FIELD ...)  a map whose keys are the listed fields
 ;;;   :names-or-map     :names or :map
 
@@ -149,21 +150,10 @@
                                   (and error (format nil "field ~S ~A" key error)))
                                 (format nil "has field ~S; expected one of ~{~S~^, ~}"
                                         key (mapcar #'first (rest type))))))))
+      (:string-map (unless (and (map-value-p value) (every (lambda (entry) (stringp (second entry))) value))
+                     "needs a list of (\"key\" \"value\") entries with string values"))
       (:names-or-map (unless (or (names-value-p value) (map-value-p value))
                        "needs a list of names or a list of (\"key\" value) entries")))))
-
-(defun frontmatter-field-errors (kind entries)
-  "Why each of ENTRIES, written in a KIND document's :frontmatter, is not a documented field of
-that kind with a value of its type."
-  (let ((fields (cdr (assoc kind *frontmatter-fields*))))
-    (loop for (key value) in entries
-          for type = (field-type kind key)
-          for error = (if type
-                          (field-value-error type value)
-                          (format nil "is not one of the ~(~A~) fields Claude Code reads: ~{~A~^, ~} (~A)"
-                                  kind (mapcar #'first fields) (cdr (assoc kind *claude-docs*))))
-          when error
-            collect (format nil ":frontmatter field ~S ~A" key error))))
 
 (defun frontmatter-value (document key)
   (second (assoc key (document-frontmatter document) :test #'string=)))
@@ -187,7 +177,7 @@ that kind with a value of its type."
      (unless (equal (frontmatter-value document "context") "fork")
        (loop for key in '("agent" "background")
              when (frontmatter-value document key)
-               collect (format nil ":frontmatter field ~S applies only with context fork" key)))
+               collect (format nil ":claude-code field ~S applies only with context fork" key)))
      (loop for name in (argument-names document)
            unless (argument-name-p name)
              collect (format nil "argument name ~S needs a letter followed by letters, digits, or _, ~
@@ -210,20 +200,20 @@ them at ~D" length *skill-listing-limit*)))))))
                  (find-if (lambda (other) (and (eq (document-kind other) :agent)
                                                (string= (agent-name other) agent)))
                           documents))
-       (list (format nil ":frontmatter field \"agent\" names ~S, which is neither a project agent ~
+       (list (format nil ":claude-code field \"agent\" names ~S, which is neither a project agent ~
 nor one of ~{~S~^, ~}" agent *built-in-agents*))))
    (when (eq (document-kind document) :agent)
      (let ((skills (uiop:ensure-list (frontmatter-value document "skills"))))
        (append
         (when (> (length skills) 32)
-          (list (format nil ":frontmatter field \"skills\" lists ~D skills; Claude Code preloads only ~
+          (list (format nil ":claude-code field \"skills\" lists ~D skills; Claude Code preloads only ~
 the first 32" (length skills))))
         (loop for id in skills
               for skill = (find-document documents :skill id)
               if (null skill)
-                collect (format nil ":frontmatter field \"skills\" names missing skill ~S" id)
+                collect (format nil ":claude-code field \"skills\" names missing skill ~S" id)
               else if (eq (frontmatter-value skill "disable-model-invocation") :true)
-                collect (format nil ":frontmatter field \"skills\" names ~S, whose ~
+                collect (format nil ":claude-code field \"skills\" names ~S, whose ~
 disable-model-invocation keeps it from being preloaded" id)))))))
 
 (defun identifier-char-p (char)

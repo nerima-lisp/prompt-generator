@@ -4,8 +4,6 @@
 ;;; reports constraints that cannot be met together or that ask for something Claude Code does not
 ;;; read, kinds no constraint covers, and documents that break a constraint.
 
-(defparameter *subjects* '(:frontmatter :section :section-order :preamble :documents))
-
 (defparameter *generated-fields*
   '((:skill "name" "description")
     (:command "argument-hint" "description")

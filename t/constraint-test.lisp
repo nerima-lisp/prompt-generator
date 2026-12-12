@@ -30,7 +30,7 @@
     (expect (structure-problems
              (project-with (format nil ":constraints ((constraint \"c\" :kinds (:skill) :verdict ~A :subject ~A ~A \"Why.\"))"
                                    verdict subject values))
-             (format nil "(skill \"s\" :description \"d\" :frontmatter (~A))" entry))
+             (format nil "(skill \"s\" :description \"d\" :claude-code (~A))" entry))
             :to-satisfy (mentions fragment)))
 
   (it "checks required, forbidden, and ordered sections and the preamble"

@@ -22,6 +22,8 @@
    #:generate-tree
    #:check-tree
    #:managed-output-p
+   #:make-target
+   #:*default-targets*
    ;; Command line
    #:run
    #:main))

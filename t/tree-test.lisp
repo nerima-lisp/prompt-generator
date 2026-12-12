@@ -12,19 +12,42 @@
 (describe "managed-output-p"
   (it-each (("skills/a/SKILL.md" t)
             ("skills/a/references/b.md" t)
-            ("commands/a/SKILL.md" t)
+            ("commands/a.md" t)
             ("agents/a.md" t)
             ("output-styles/a.md" t)
-            ("instructions/CLAUDE.md" t)
+            ("rules/a.md" t)
+            ("CLAUDE.md" t)
             ("facts.json" t)
+            ("commands/a/SKILL.md" nil)
+            ("instructions/CLAUDE.md" nil)
+            ("AGENTS.md" nil)
             ("README.md" nil)
             ("skills/a/scripts/run.md" nil)
             ("skills/a/notes.md" nil)
             ("agents/a.txt" nil)
             ("docs/agents/a.md" nil))
-      "classifies ~A as ~A"
+      "classifies ~A as ~A under the default target"
       (path expected)
-    (expect (and (managed-output-p path) t) :to-be expected)))
+    (expect (and (managed-output-p path *default-targets*) t) :to-be expected))
+
+  (it-each (("codex/AGENTS.md" t)
+            ("codex/agents/a.toml" t)
+            ("codex/skills/a/agents/openai.yaml" t)
+            ("codex/agents/a.md" nil)
+            ("pi/AGENTS.md" t)
+            ("pi/skills/a/SKILL.md" t)
+            ("pi/agents/a.md" nil)
+            ("claude/CLAUDE.md" t)
+            ("claude/commands/a.md" t)
+            ("CLAUDE.md" nil)
+            ("other/AGENTS.md" nil))
+      "classifies ~A as ~A under named targets"
+      (path expected)
+    (expect (and (managed-output-p path (list (make-target :claude-code "claude" nil)
+                                              (make-target :codex "codex" nil)
+                                              (make-target :agents-md "pi" nil)))
+                 t)
+            :to-be expected)))
 
 (describe "generate-tree"
   (it "writes each document, then reports nothing to change on a second run"
@@ -75,7 +98,7 @@
                      "instructions/CLAUDE.lisp"
                      "(instructions \"CLAUDE\" \"Owners (\" (fact \"owners\") \"); use \" (fact \"prefix\") \".\")")
       (expect (nth-value 1 (generate-tree source output)) :to-equal '())
-      (expect (read-file output "instructions/CLAUDE.md")
+      (expect (read-file output "CLAUDE.md")
               :to-equal (format nil "Owners (`a`, `b-c`); use ALLOW=1.~%"))
       (expect (read-file output "facts.json")
               :to-equal (format nil "{~%  \"owners\": [\"a\", \"b-c\"],~%  \"prefix\": \"ALLOW=1\"~%}~%"))))

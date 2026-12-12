@@ -1,8 +1,13 @@
 # Claude Code files
 
-The generator writes the files Claude Code reads, and accepts only the frontmatter fields Claude
-Code documents for each kind. Claude Code ignores a misspelled or unknown field without an error,
-so a field it would ignore is rejected when the source is read.
+A `:claude-code` target writes the files Claude Code reads, and the generator accepts only the
+frontmatter fields Claude Code documents for each kind. Claude Code ignores a misspelled or
+unknown field without an error, so a field it would ignore is rejected when the source is read.
+
+The fields below go in a document's `:claude-code` option, except the Agent Skills fields of a
+skill or command (`allowed-tools`, `metadata`, `license`, `compatibility`), which go in
+`:frontmatter` so that every target writes them. Only Claude Code targets write `:claude-code`;
+see [Targets](targets.md).
 
 The tables follow these pages, read in December 2026:
 

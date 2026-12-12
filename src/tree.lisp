@@ -1,35 +1,14 @@
 (in-package #:prompt-generator)
 
-(defparameter *facts-file* "facts.json"
-  "Where the project's facts are written, relative to the output root, for consumers such as Nix.")
-
-(defun managed-output-p (path)
-  "True when PATH, relative to the output root, is a file the generator owns. Files outside
-these shapes, such as a skill's scripts, are never written or deleted."
-  (let ((parts (split-path path)))
-    (flet ((md-p (name) (and (> (length name) 3) (string= ".md" name :start2 (- (length name) 3)))))
-      (cond ((equal parts (list *facts-file*)))
-            ((and (= (length parts) 2)
-                  (member (first parts) '("instructions" "agents" "output-styles" "rules") :test #'string=))
-             (md-p (second parts)))
-            ((and (= (length parts) 3)
-                  (member (first parts) '("skills" "commands") :test #'string=))
-             (string= (third parts) "SKILL.md"))
-            ((and (= (length parts) 4)
-                  (string= (first parts) "skills")
-                  (string= (third parts) "references"))
-             (md-p (fourth parts)))))))
-
-(defun existing-managed-files (root)
+(defun existing-managed-files (root targets)
   (let ((root (uiop:ensure-directory-pathname root)))
     (when (uiop:directory-exists-p root)
-      (sort (loop for file in (append (directory (merge-pathnames
-                                                  (make-pathname :directory '(:relative :wild-inferiors)
-                                                                 :name :wild :type "md")
-                                                  root))
-                                      (uiop:ensure-list (probe-file (merge-pathnames *facts-file* root))))
+      (sort (loop for file in (directory (merge-pathnames
+                                          (make-pathname :directory '(:relative :wild-inferiors)
+                                                         :name :wild :type :wild)
+                                          root))
                   for path = (enough-namestring file (truename root))
-                  when (managed-output-p path)
+                  when (and (pathname-name file) (managed-output-p path targets))
                     collect path)
             #'string<))))
 
@@ -50,18 +29,9 @@ these shapes, such as a skill's scripts, are never written or deleted."
     (source-error (condition)
       (values '() nil (list (princ-to-string condition))))))
 
-(defun outputs (documents project)
-  "Every generated file as (path . text)."
-  (let ((*facts* (and project (project-facts project))))
-    (append (mapcar (lambda (document)
-                      (cons (document-output-path document) (render-document document)))
-                    documents)
-            (when *facts*
-              (list (cons *facts-file* (render-facts-json *facts*)))))))
-
-(defun stale-files (outputs root)
+(defun stale-files (outputs root project)
   (remove-if (lambda (path) (assoc path outputs :test #'string=))
-             (existing-managed-files root)))
+             (existing-managed-files root (project-target-list project))))
 
 (defun generate-tree (source output)
   "Write the Markdown for the sources under SOURCE into OUTPUT, and delete managed Markdown that
@@ -78,7 +48,7 @@ list of problems. Nothing is written when there are problems."
                 unless (equal (read-text file) text)
                   do (write-text file text)
                      (push (list :write path) changes))
-          (dolist (path (stale-files outputs root))
+          (dolist (path (stale-files outputs root project))
             (delete-file (merge-pathnames path root))
             (push (list :delete path) changes))
           (values (nreverse changes) '())))))
@@ -97,4 +67,4 @@ from what they generate. An empty list means OUTPUT is current."
                    collect (format nil "~A: ~:[missing~;differs from its source~]; run generate"
                                    path current))
            (mapcar (lambda (path) (format nil "~A: no source generates this file" path))
-                   (stale-files outputs root)))))))
+                   (stale-files outputs root project)))))))

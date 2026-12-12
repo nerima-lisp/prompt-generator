@@ -14,9 +14,10 @@ A source that fails one of these stops reading, so it is the only problem report
 | Known options, each once, with a value of the right type | `unknown option :TITLE; expected one of ...` |
 | Required options present | `skill "x" is missing the required option :DESCRIPTION` |
 | One-line option strings and section titles, without control characters | `option :DESCRIPTION needs a non-empty one-line string` |
-| Frontmatter keys that are plain, distinct, and not already written | `:frontmatter sets "name", which the document already sets` |
-| Frontmatter fields that Claude Code documents for the kind, with values of their type | `:frontmatter field "omitClaudeMD" is not one of the agent fields Claude Code reads: ...`, `:frontmatter field "effort" needs one of "low", "medium", "high", "xhigh", "max"` |
-| Fields that other fields make ineffective, and descriptions the skill listing would cut | `:frontmatter field "agent" applies only with context fork`, `description and when_to_use have 1600 characters; the skill listing cuts them at 1536` |
+| Frontmatter keys that are plain, distinct, and not already written | `the frontmatter sets "argument-hint" twice` |
+| Fields that the Agent Skills specification, Claude Code, or Codex documents for the kind, in the option for them, with values of their type | `:claude-code field "omitClaudeMD" is not one of the agent fields Claude Code reads beyond the Agent Skills fields: ...`, `:claude-code field "license" is an Agent Skills field; write it in :frontmatter, ...`, `:codex field "model_reasoning_effort" needs one of ...` |
+| Fields that other fields make ineffective, and descriptions the skill listing would cut | `:claude-code field "agent" applies only with context fork`, `description and when_to_use have 1600 characters; the skill listing cuts them at 1536` |
+| Targets and what each writes | see [Targets](../guide/targets.md#checks) |
 | An agent name Claude Code would skip | `agent name "x:y" contains ":", which Claude Code reserves for plugin agents` |
 | No text after a section at the same level | `text "..." follows a section; move it into a section` |
 | Well-formed lists, code blocks, tables, and links | `table row ... has 1 cells for 2 columns`, `link ... needs an http(s) URL or (<kind> "<id>") as its target` |
@@ -43,7 +44,7 @@ These are collected across all sources and reported together:
 | Every kind covered when `:exhaustive-kinds` is declared | `:exhaustive-kinds lists :skill, but no constraint covers every skill`, `agent documents exist, but :exhaustive-kinds leaves :agent out` |
 | Documents meet the constraints | `skills/s/SKILL.md lacks frontmatter field metadata.version, which is required (constraint "version": Releases read it.)` |
 | Substitutions only where Claude Code performs them, and no plain text it would rewrite | `text "Costs $1." has $1, which Claude Code replaces; write it with (argument ...), or write \$1 for the literal text`, `import works only in instructions, not in a skill` |
-| Frontmatter that names a skill or an agent names one that exists and can be used there | `:frontmatter field "skills" names missing skill "gone"`, `:frontmatter field "skills" names "qa", whose disable-model-invocation keeps it from being preloaded` |
+| Frontmatter that names a skill or an agent names one that exists and can be used there | `:claude-code field "skills" names missing skill "gone"`, `:claude-code field "skills" names "qa", whose disable-model-invocation keeps it from being preloaded` |
 | Text holds no line that Markdown would read as a block | `section "A": line "- item" would render as a list item; write the list with (ul ...)` |
 | A list item has no blank line | `section "A", list item 2 has a blank line, which would end the list` |
 | A table cell is one line | `section "A": table cell "..." is not one line` |

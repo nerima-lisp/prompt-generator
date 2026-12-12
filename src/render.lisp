@@ -79,6 +79,9 @@ renders as a visible placeholder, which validation reports."
 (defvar *document-path* nil
   "The output path of the document being rendered, which document links are relative to.")
 
+(defvar *target* nil
+  "The target being rendered, whose paths document links resolve to; NIL uses the source layout.")
+
 (defun relative-path (from to)
   "The path of TO relative to the directory of FROM, both relative to the output root."
   (let* ((from-dirs (butlast (split-path from)))
@@ -91,7 +94,9 @@ renders as a visible placeholder, which validation reports."
   (let ((target (link-target link)))
     (if (stringp target)
         target
-        (relative-path *document-path* (output-path-for (car target) (cdr target))))))
+        (relative-path *document-path* (if *target*
+                                           (target-path *target* (car target) (cdr target))
+                                           (output-path-for (car target) (cdr target)))))))
 
 (defun render-parts (parts)
   (with-output-to-string (out)
@@ -222,12 +227,12 @@ renders as a visible placeholder, which validation reports."
           (loop for child in (section-children section)
                 append (section-chunks child (1+ level))))))
 
-(defun render-document (document)
-  "The Markdown text of DOCUMENT. Blocks are separated by one blank line, and the text ends with
-one newline."
+(defun render-document (document &key (frontmatter (document-frontmatter document))
+                                       (path (document-output-path document)))
+  "The Markdown text of DOCUMENT with FRONTMATTER, its links relative to PATH. Blocks are separated
+by one blank line, and the text ends with one newline."
   (let ((chunks '())
-        (frontmatter (document-frontmatter document))
-        (*document-path* (document-output-path document)))
+        (*document-path* path))
     (when frontmatter
       (push (string-right-trim '(#\Newline)
                                (with-output-to-string (out)

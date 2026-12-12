@@ -102,6 +102,8 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
   (sections '() :type list :read-only t)
   (source-path nil :read-only t))
 
+(defparameter *subjects* '(:frontmatter :section :section-order :preamble :documents))
+
 (defstruct (constraint (:constructor make-constraint (id kinds ids verdict subject values reason)))
   "What the documents of KINDS, or only those named in IDS, must or must not contain. SUBJECT is
 (:frontmatter key ...), (:section title), (:section-order title ...), (:preamble), or
@@ -116,7 +118,7 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
 
 (defstruct (project (:constructor make-project
                         (&key description-budget facts actions exhaustive dimensions required-phrases
-                           forbidden-phrases constraints exhaustive-kinds source-path)))
+                           forbidden-phrases constraints exhaustive-kinds targets source-path)))
   (description-budget nil :type (or null (integer 0)) :read-only t)
   (facts '() :type list :read-only t)
   (actions '() :type list :read-only t)
@@ -128,30 +130,40 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
   (forbidden-phrases '() :type list :read-only t)
   (constraints '() :type list :read-only t)
   (exhaustive-kinds '() :type list :read-only t)
+  (targets '() :type list :read-only t)
   (source-path nil :read-only t))
+
+(defstruct (target (:constructor make-target (format name output-style)))
+  "One agent the generator writes files for. FORMAT is :claude-code, :codex, or :agents-md; NAME is
+the output directory, or NIL for the output root; OUTPUT-STYLE is the id of the output style whose
+body a format without output styles appends to its instruction file."
+  (format nil :type keyword :read-only t)
+  (name nil :type (or null string) :read-only t)
+  (output-style nil :type (or null string) :read-only t))
 
 (defvar *facts* '()
   "The project's facts while rendering: an alist of name to a string or a list of strings.")
 
 (defparameter *kinds*
   '((:instructions :required () :optional ())
-    (:skill :required (:description) :optional (:frontmatter))
+    (:skill :required (:description) :optional (:frontmatter :claude-code :codex))
     (:reference :required () :optional (:title))
-    (:command :required (:argument-hint :description) :optional (:frontmatter))
-    (:agent :required (:description) :optional (:name :frontmatter))
-    (:output-style :required (:description) :optional (:frontmatter))
-    (:rule-file :required () :optional (:frontmatter)))
+    (:command :required (:argument-hint :description) :optional (:frontmatter :claude-code :codex))
+    (:agent :required (:description) :optional (:name :claude-code :codex))
+    (:output-style :required (:description) :optional (:claude-code))
+    (:rule-file :required () :optional (:claude-code)))
   "Each document kind with the options it requires and the options it also accepts. Every kind
-also accepts :max-bytes and :max-lines.")
+also accepts :max-bytes, :max-lines, and :targets. :frontmatter holds the Agent Skills fields every
+target writes; :claude-code and :codex hold the fields only that agent reads.")
 
-(defparameter *limit-options* '(:max-bytes :max-lines))
+(defparameter *common-options* '(:max-bytes :max-lines :targets))
 
 (defun kind-spec (kind)
   (cdr (assoc kind *kinds*)))
 
 (defun kind-options (kind)
   (let ((spec (kind-spec kind)))
-    (append (getf spec :required) (getf spec :optional) *limit-options*)))
+    (append (getf spec :required) (getf spec :optional) *common-options*)))
 
 (defun document-option (document key)
   (getf (document-options document) key))
@@ -179,8 +191,9 @@ also accepts :max-bytes and :max-lines.")
   (output-path-for (document-kind document) (document-id document)))
 
 (defun document-frontmatter (document)
-  "The frontmatter entries in output order, or NIL for a kind without frontmatter."
-  (let ((extras (document-option document :frontmatter))
+  "The Claude Code frontmatter entries in output order, or NIL for a kind without frontmatter."
+  (let ((extras (append (document-option document :frontmatter)
+                        (document-option document :claude-code)))
         (description (document-option document :description)))
     (ecase (document-kind document)
       ((:instructions :reference) nil)

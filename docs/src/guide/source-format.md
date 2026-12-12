@@ -7,21 +7,22 @@ is always a finite tree of proper lists.
 
 ## Documents
 
-Every document form is `(kind "id" option value ... body)`. The kind and id decide the output
-path, and the source file must sit at that path under the source root with `.lisp` in place of
-`.md`.
+Every document form is `(kind "id" option value ... body)`. The kind and id decide the source
+path: the source file must sit at the path below under the source root. Where each target writes
+the document is in [Targets](targets.md).
 
-| Form | Output | Required options | Other options |
+| Form | Source file | Required options | Other options |
 |---|---|---|---|
-| `(instructions "CLAUDE" ...)` | `instructions/CLAUDE.md` | | |
-| `(skill "testing" ...)` | `skills/testing/SKILL.md` | `:description` | `:frontmatter` |
-| `(reference "review/tests" ...)` | `skills/review/references/tests.md` | | `:title` |
-| `(command "ask" ...)` | `commands/ask/SKILL.md` | `:argument-hint`, `:description` | `:frontmatter` |
-| `(agent "review" ...)` | `agents/review.md` | `:description` | `:name`, `:frontmatter` |
-| `(output-style "strict" ...)` | `output-styles/strict.md` | `:description` | `:frontmatter` |
-| `(rule-file "api" ...)` | `rules/api.md` | | `:frontmatter` |
+| `(instructions "main" ...)` | `instructions/main.lisp` | | |
+| `(skill "testing" ...)` | `skills/testing/SKILL.lisp` | `:description` | `:frontmatter`, `:claude-code`, `:codex` |
+| `(reference "review/tests" ...)` | `skills/review/references/tests.lisp` | | `:title` |
+| `(command "ask" ...)` | `commands/ask/SKILL.lisp` | `:argument-hint`, `:description` | `:frontmatter`, `:claude-code`, `:codex` |
+| `(agent "review" ...)` | `agents/review.lisp` | `:description` | `:name`, `:claude-code`, `:codex` |
+| `(output-style "strict" ...)` | `output-styles/strict.lisp` | `:description` | `:claude-code` |
+| `(rule-file "api" ...)` | `rules/api.lisp` | | `:claude-code` |
 
-Every kind also accepts `:max-bytes` and `:max-lines`; see [Checks](../reference/checks.md).
+Every kind also accepts `:max-bytes` and `:max-lines`, see [Checks](../reference/checks.md), and
+`:targets`, see [Targets](targets.md).
 
 An id is letters, digits, `.`, `_`, and `-`, starting with a letter or digit. A reference's id is
 `"<skill>/<name>"`, and the skill must exist.
@@ -31,20 +32,28 @@ An id is letters, digits, `.`, `_`, and `-`, starting with a letter or digit. A 
 The generator writes the frontmatter fields each kind needs, in this order:
 
 - skill and output style: `name` (the id), `description`
-- command: `argument-hint`, `description`
+- command: `argument-hint`, `description` for Claude Code; `name` (the id), `description` for the
+  other targets, which read a command as a skill
 - agent: `name` (`:name`, or else the id), `description`
 
-`:frontmatter` appends further fields as `("key" value)` entries; a rule file has only these.
-Keys within one list are distinct and cannot repeat a field the generator already writes. Each
-key must be a field Claude Code documents for that kind, with a value of the documented type; see
-[Claude Code files](claude-code.md) for the fields and the checks. A value is one of:
+Three options add fields as `("key" value)` entries, each checked against the specification of
+the agents that read it:
+
+- `:frontmatter` holds the optional fields of the [Agent Skills
+  specification](https://agentskills.io/specification#frontmatter) (`license`, `compatibility`,
+  `metadata`, `allowed-tools`), which every target writes into a skill or command.
+- `:claude-code` holds the fields only Claude Code reads; see [Claude Code files](claude-code.md).
+- `:codex` holds the fields only Codex reads; see [Targets](targets.md).
+
+Keys within one list are distinct, and the Claude Code frontmatter cannot set a field twice. A
+value is one of:
 
 - a one-line string, `:true`, `:false`, or an integer;
 - a list of `("key" value)` entries, written as a YAML map;
 - a list of those scalars and maps, written as a YAML list.
 
 ```lisp
-:frontmatter (("model" "claude-sonnet-5-5")
+:claude-code (("model" "claude-sonnet-5-5")
               ("tools" ("Read" "Grep"))
               ("experimental" (("cacheTtl" "1h"))))
 ```
@@ -59,7 +68,7 @@ Descriptions, `:argument-hint`, `:name`, `:title`, and section titles are one li
 contain a line break, a tab, or another control character.
 
 A reference has no frontmatter; `:title` becomes its level-one heading. A rule file has
-frontmatter only when `:frontmatter` sets `paths`.
+frontmatter only when `:claude-code` sets `paths`.
 
 ## Body
 
@@ -171,4 +180,5 @@ Markdown:
 | `:facts` | Named values; see [Facts](facts.md). |
 | `:actions`, `:dimensions`, `:exhaustive` | The vocabulary of rules; see [Rules](rules.md). |
 | `:constraints`, `:exhaustive-kinds` | What documents must or must not contain; see [Constraints](constraints.md). |
+| `:targets` | The agents to write files for; see [Targets](targets.md). |
 | `:require`, `:forbid` | Phrases a document must keep or no document may contain; see [Rules](rules.md#phrases). |

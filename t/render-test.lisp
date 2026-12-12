@@ -61,7 +61,7 @@ Each variant breaks one rule.
 
   (it "puts a command's argument hint first and leaves a bracketed hint plain"
     (expect (render "(command \"ask\" :argument-hint \"[question]\" :description \"Answer: briefly.\"
-  :frontmatter ((\"disable-model-invocation\" :true)) \"Body.\")")
+  :claude-code ((\"disable-model-invocation\" :true)) \"Body.\")")
             :to-equal "---
 argument-hint: [question]
 description: \"Answer: briefly.\"
