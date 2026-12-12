@@ -1,7 +1,8 @@
 (in-package #:prompt-generator)
 
 ;;; Mutation analysis of the checks: seed a defect of a known class into valid source forms, parse
-;;; and validate the result, and count the defect as caught when validation reports any problem.
+;;; and validate the result. A defect of a targeted class is caught when the check it targets reports
+;;; it; any other defect is caught when validation reports any problem.
 ;;; Mutants are built from the forms in memory, in source order, without randomness.
 
 (defun source-symbol (name)
@@ -123,10 +124,11 @@ its preamble when it has no section."
 ;;; (label . form), with the document it changed and what it did.
 
 (defstruct (mutant-class (:constructor make-mutant-class (name targeted enabled build)))
-  "A class of seeded defects. ENABLED tells, from the parsed sources, whether the checks it
-targets are active; BUILD returns the class's mutants, at most LIMIT of them."
+  "A class of seeded defects. TARGETED, for a class aimed at one check, is a fragment of that
+check's messages. ENABLED tells, from the parsed sources, whether the checks it targets are active;
+BUILD returns the class's mutants, at most LIMIT of them."
   (name "" :type string :read-only t)
-  (targeted nil :read-only t)
+  (targeted nil :type (or null string) :read-only t)
   (enabled nil :read-only t)
   (build nil :read-only t))
 
@@ -209,7 +211,7 @@ kind to name instead."
 (defun mutant-classes ()
   (list
    (make-mutant-class
-    "renamed-section" t (constantly t)
+    "renamed-section" "ref to missing section" (constantly t)
     (lambda (entries documents project limit)
       (declare (ignore documents project))
       (let ((targets '()))
@@ -235,7 +237,7 @@ kind to name instead."
                               (mutate-entry entries position
                                             (rename-section (cdr (nth position entries)) title)))))))
    (make-mutant-class
-    "plain-mention" t (constantly t)
+    "plain-mention" "in plain text; write (ref" (constantly t)
     (lambda (entries documents project limit)
       (declare (ignore documents project))
       (part-mutants "plain-mention" entries limit
@@ -246,7 +248,7 @@ kind to name instead."
                     (lambda (list index)
                       (format nil "wrote ref ~S as quoted text" (fourth (nth index list)))))))
    (make-mutant-class
-    "wrong-ref-name" t (constantly t)
+    "wrong-ref-name" "; the ref names " (constantly t)
     (lambda (entries documents project limit)
       (declare (ignore project))
       (part-mutants "wrong-ref-name" entries limit
@@ -260,7 +262,7 @@ kind to name instead."
                     (lambda (list index)
                       (format nil "named another document before ref ~S" (fourth (nth index list)))))))
    (make-mutant-class
-    "contradicting-rule" t (lambda (documents project)
+    "contradicting-rule" "disagree on" (lambda (documents project)
                              (declare (ignore project))
                              (rule-entries documents))
     (lambda (entries documents project limit)
@@ -297,7 +299,7 @@ kind to name instead."
                                                                 (list :verdict verdict
                                                                       "Mutant rule.")))))))))))
    (make-mutant-class
-    "repeated-sentence" t (lambda (documents project)
+    "repeated-sentence" "repeats a sentence" (lambda (documents project)
                             (declare (ignore documents))
                             (and project (project-unique-sentence-words project)))
     (lambda (entries documents project limit)
@@ -314,7 +316,7 @@ kind to name instead."
                  collect (list target (list sentence)
                                (format nil "copied a sentence of ~A" (document-label document))))))))
    (make-mutant-class
-    "forbidden-phrase" t (lambda (documents project)
+    "forbidden-phrase" "contains the forbidden phrase" (lambda (documents project)
                            (declare (ignore documents))
                            (and project (project-forbidden-phrases project)))
     (lambda (entries documents project limit)
@@ -334,7 +336,7 @@ kind to name instead."
                                (list (format nil "Do this ~A." (forbidden-phrase-text phrase)))
                                (format nil "wrote ~S" (forbidden-phrase-text phrase))))))))
    (make-mutant-class
-    "avoided-alias" t (lambda (documents project)
+    "avoided-alias" "which label set" (lambda (documents project)
                         (declare (ignore documents))
                         (and project (some #'label-set-avoid (project-label-sets project))))
     (lambda (entries documents project limit)
@@ -347,7 +349,7 @@ kind to name instead."
                             collect (list position (list (format nil "Use the ~A." alias))
                                           (format nil "wrote ~S" alias))))))))
    (make-mutant-class
-    "unmarked-shared-label" t (lambda (documents project)
+    "unmarked-shared-label" "in plain text, a label of the sets" (lambda (documents project)
                                 (and project
                                      (let ((shared (shared-labels (project-label-sets project))))
                                        (some (lambda (document)
@@ -369,7 +371,7 @@ kind to name instead."
                       (lambda (list index)
                         (format nil "wrote label ~S as plain text" (third (nth index list))))))))
    (make-mutant-class
-    "long-sentence" t (lambda (documents project)
+    "long-sentence" "over :max-sentence-words" (lambda (documents project)
                         (declare (ignore documents))
                         (and project (project-max-sentence-words project)))
     (lambda (entries documents project limit)
@@ -462,8 +464,12 @@ each survivor is (label description)."
                                                limit))
                    collect (list (mutant-class-name class) (mutant-class-targeted class) enabled
                                  (length mutants)
-                                 (loop for (nil label description mutated) in mutants
-                                       unless (mutant-messages mutated validator)
+                                 (loop with targeted = (mutant-class-targeted class)
+                                       for (nil label description mutated) in mutants
+                                       for messages = (mutant-messages mutated validator)
+                                       unless (if targeted
+                                                  (find targeted messages :test #'search)
+                                                  messages)
                                          collect (list label description))))))))))
 
 (defun report-mutants (rows stream)

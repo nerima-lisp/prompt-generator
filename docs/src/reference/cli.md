@@ -45,8 +45,10 @@ agents/c.md: no source generates this file
 ## mutants
 
 Shows whether the [checks](checks.md) catch defects in your own sources. It seeds one defect at a
-time into the parsed sources in memory, validates the result, and counts the defect as caught when
-validation reports any problem, whichever check reports it. It writes no files. The sources must
+time into the parsed sources in memory and validates the result. A defect of a targeted class counts
+as caught only when its targeted check reports it, so another check catching it by chance does not
+hide a gap. A defect of an untargeted class counts as caught when any check reports a problem. It
+writes no files. The sources must
 pass validation first; otherwise it prints their problems to standard error and exits 1.
 
 Each class of defect contributes at most `N` mutants, 50 by default, taken in source order. Each

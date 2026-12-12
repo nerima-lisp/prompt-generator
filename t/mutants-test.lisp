@@ -29,9 +29,10 @@
     rows))
 
 (defun without-messages (fragment)
-  "A validator that misses every problem whose message contains FRAGMENT."
+  "A validator that reports every problem whose message contains FRAGMENT as one another check found."
   (lambda (documents project)
-    (remove-if (lambda (message) (search fragment message)) (validate documents project))))
+    (substitute-if "an unrelated problem" (lambda (message) (search fragment message))
+                   (validate documents project))))
 
 (defun run-mutants-on (sources &rest arguments)
   "Write SOURCES to a directory and run the mutants command on it with ARGUMENTS."
@@ -76,7 +77,7 @@ section and may hold a rule on its own action."
 
   (it-each (("renamed-section" "ref to missing section")
             ("plain-mention" "in plain text; write (ref")
-            ("wrong-ref-name" "calls the agent of ref")
+            ("wrong-ref-name" "; the ref names ")
             ("contradicting-rule" "disagree on")
             ("repeated-sentence" "repeats a sentence")
             ("forbidden-phrase" "contains the forbidden phrase")
