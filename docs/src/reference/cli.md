@@ -46,12 +46,12 @@ agents/c.md: no source generates this file
 
 Shows whether the [checks](checks.md) catch defects in your own sources. It seeds one defect at a
 time into the parsed sources in memory, validates the result, and counts the defect as caught when
-validation reports any problem. It writes no files. The sources must pass validation first;
-otherwise it prints their problems as `generate` does and exits 1.
+validation reports any problem, whichever check reports it. It writes no files. The sources must
+pass validation first; otherwise it prints their problems to standard error and exits 1.
 
 Each class of defect contributes at most `N` mutants, 50 by default, taken in source order. Each
-class prints one row with its mutant, caught, and survived counts, or `-` when the option it
-needs is not set:
+class prints one row with its mutant, caught, and survived counts to standard output, or `-` when
+the class is disabled because what it needs, listed under "Enabled when" below, is absent:
 
 ```text
 class mutants caught survived
@@ -62,9 +62,10 @@ negated-sentence 50 1 49
 survived plain-mention in agents/review.lisp: wrote ref "Output" as quoted text
 ```
 
-A targeted class seeds a defect that one check exists to catch:
+A targeted class seeds a defect that one check exists to catch. The "next document" is the next
+in source order, wrapping around to the first.
 
-| Class | Defect | Caught by | Enabled when |
+| Class | Defect | Targeted check | Enabled when |
 |---|---|---|---|
 | `renamed-section` | A section that a `ref` targets gets " (renamed)" appended to its title | `ref` | always |
 | `plain-mention` | A `ref` with a title becomes the title in quotes | Plain section mentions | always |
@@ -79,12 +80,15 @@ A targeted class seeds a defect that one check exists to catch:
 An inserted sentence becomes a new paragraph at the end of the document's first section, before
 its subsections, or at the end of the preamble when the document has no section.
 
-The command exits 1 when a mutant of an enabled targeted class survives, and lists each survivor
-after the table. It also exits 1 when an enabled targeted class has no mutants, because then the
-sources never exercise its check. The untargeted classes `negated-sentence` (adds "not" after the
+The command exits 1 when a mutant of an enabled targeted class survives, and lists each such
+survivor after the table. It also exits 1 when an enabled targeted class has no mutants, because
+then the sources never exercise its check. A class enabled "always" has no mutants when the sources
+have no `ref` with a title, or, for `wrong-ref-name`, no name such as "the alpha agent's" before a
+`ref` while another document of that kind exists. The untargeted classes `negated-sentence` (adds "not" after the
 first "do", "does", "is", or "are"), `dropped-condition` (deletes a clause from "when", "if",
 "unless", or "only" to the next comma), and `rule-text-changed` (replaces a rule's text with "do
-this") show how much meaning the checks do not see, and never change the exit status.
+this") show how much meaning the checks do not see. Their survivors are counted but not listed, and they
+never change the exit status.
 
 ## Exit status
 

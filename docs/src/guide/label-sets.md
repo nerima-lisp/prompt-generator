@@ -19,7 +19,7 @@ Each entry is the set's name, its labels, and two optional lists:
 
 | Option | Meaning |
 |---|---|
-| `:definitions` | `("label" "definition")` for every label of the set. A set with definitions must be rendered by exactly one `glossary` across all documents. |
+| `:definitions` | `("label" "definition")` for every label of the set. A set with definitions must be rendered by exactly one `glossary` form (below) across all documents. |
 | `:avoid` | `("alias" "reason")` for words documents must not use in place of the labels. An alias cannot be one of the set's labels. |
 
 Names, labels, definitions, aliases, and reasons are one-line strings. Labels are distinct within
@@ -33,17 +33,17 @@ a set, ignoring case.
 | `(labels "verdicts")` | `refuted, survived, or inconclusive`: the labels in declaration order, as `a`, `a or b`, or `a, b, or c`. |
 | `(glossary "findings")` | A block: an unordered list with one `label: definition` item per label. |
 
-`label` and `labels` are inline parts; `glossary` is a block, which Markdown would join with an
-unordered list directly before or after it.
+`label` and `labels` are inline parts. `glossary` is a block, and Markdown would join it with an
+unordered list directly before or after it, so put text between the two.
 
 ## Checks
 
-The checks read plain text: the strings a source writes, outside code spans. Text that a form
+The checks read plain text: the strings a source writes, outside backtick code spans. Text that a form
 renders and section titles are not plain text. A label matches as a whole word, ignoring case and
 line wrapping, where a word character is a letter, a digit, or `_`.
 
 - A form names a declared set, and a `label`'s text is one of the set's labels.
-- Every declared set is used by at least one form.
+- Every declared set is used by at least one `label`, `labels`, or `glossary` form.
 - Every occurrence in plain text of a label that two or more sets hold is reported. Mark it with
   `label` for the set it means, or reword it.
 - Every occurrence in plain text of an `:avoid` alias is reported with its reason.

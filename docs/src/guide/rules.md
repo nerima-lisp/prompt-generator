@@ -93,11 +93,12 @@ it replaced wording that must not come back. The project lists both:
 compare the rendered Markdown ignoring case and treating each run of spaces and line breaks as
 one space, so rewrapping a paragraph does not change the result.
 
-A `:forbid` phrase must not appear in any generated document, and no phrase may be blank. An end
-of the phrase that is a letter, a digit, or `_` matches only at a word boundary, so `"only"` does
-not match "commonly", while `"—"` matches anywhere.
+No `:require` or `:forbid` phrase may be blank. A `:require` phrase may appear inside a longer
+word. A `:forbid` phrase must not appear in any generated document, and an end of it that is a
+letter, a digit, or `_` matches only at a word boundary: `"only"` does not match "commonly",
+while `"—"`, which has no such end, matches anywhere.
 
-A `:forbid` entry may also be a list. `:reason` is required there and is repeated in every
+A `:forbid` entry may also be a list, in which `:reason` is required and is repeated in every
 message. `:except` lists `(kind "id" "reason")` entries for documents that may keep the phrase.
 An exception that names a missing document, or a document that no longer contains the phrase, is
-reported, so an exception does not outlive the text it excuses.
+reported.
