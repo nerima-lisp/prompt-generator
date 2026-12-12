@@ -28,7 +28,9 @@ per fact in definition order:
 }
 ```
 
-A Nix consumer reads the same values the prompts state, without an evaluation-time build:
+A Nix consumer that has the prompt repository as an input, here named `ai-prompts`, reads the
+same values the prompts state. `facts.json` is committed, so this needs no build during
+evaluation (import from derivation):
 
 ```nix
 owners = (builtins.fromJSON (builtins.readFile "${ai-prompts}/facts.json")).trusted-github-owners;

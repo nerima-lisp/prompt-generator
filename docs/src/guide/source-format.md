@@ -66,8 +66,10 @@ section; the generator rejects it instead of moving it.
 Inline parts are concatenated without separators:
 
 - A string is Markdown, copied verbatim. Write `\"` for a double quote and `\\` for a backslash.
-- `(ref :kind "id" "Section title")` renders as `"Section title"`, quotes included. The target
-  document must have exactly one section with that title.
+- `(ref :kind "id" "Section title")` renders as `"Section title"`, quotes included. `:kind` is
+  one of `:instructions`, `:skill`, `:reference`, `:command`, `:agent`, and `:output-style`, and
+  `"id"` is the target's id, such as `"review/tests"` for a reference. The target document must
+  have exactly one section with that title.
 - `(fact "name")` renders a project fact; see [Facts](facts.md).
 
 The generator separates blocks with one blank line and ends the file with one newline, so the

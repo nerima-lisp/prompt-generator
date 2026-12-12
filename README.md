@@ -20,6 +20,7 @@ The source for that site lives in [docs/src/](docs/src/).
 ```lisp
 (skill "greeting"
   :description "Use when greeting the user."
+  "Greet the user by name."
   (section "Tone"
     "Keep it short. See " (ref :skill "greeting" "Tone") "."))
 ```
@@ -30,6 +31,8 @@ nix run github:nerima-lisp/prompt-generator -- check src .      # exits 1 if the
 ```
 
 ## Install
+
+In a flake that has a `nixpkgs` input:
 
 ```nix
 # flake.nix

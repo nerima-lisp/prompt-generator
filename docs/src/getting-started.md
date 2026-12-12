@@ -52,6 +52,8 @@ Keep it short. See "Tone" for the rule itself.
 nix run github:nerima-lisp/prompt-generator -- check src .
 ```
 
+The next two steps break the example on purpose; undo each change afterwards.
+
 Edit `skills/greeting/SKILL.md` by hand and run `check` again. It exits 1 and names the file:
 
 ```text
