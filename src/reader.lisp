@@ -457,8 +457,9 @@ phrase is not blank"))
       (unless (listp targets)
         (source-fail path ":targets needs a list of (<format> \"<name>\" ...) entries"))
       (let ((names (mapcar (lambda (form) (second (uiop:ensure-list form))) targets)))
-        (when (/= (length names) (length (remove-duplicates names :test #'equal)))
-          (source-fail path ":targets names a target twice")))
+        (when (/= (length names) (length (remove-duplicates names :test #'equalp)))
+          (source-fail path ":targets names a target twice; names are compared ignoring case, as ~
+macOS and Windows file systems do")))
       (make-project :description-budget description-budget
                     :facts (parse-facts path facts)
                     :actions actions

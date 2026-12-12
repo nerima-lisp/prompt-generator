@@ -20,7 +20,7 @@
   (it "names the file, the constraint, and its reason in a violation"
     (expect (structure-problems (project-with *version-required*)
                                 "(skill \"s\" :description \"d\")")
-            :to-equal '("skills/s/SKILL.md lacks frontmatter field metadata.version, which is required (constraint \"version\": Releases read it.)")))
+            :to-equal '("skill \"s\" lacks frontmatter field metadata.version, which is required (constraint \"version\": Releases read it.)")))
 
   (it-each (("(:frontmatter \"effort\")" ":require" ":values (\"high\")" "(\"effort\" \"low\")" "sets frontmatter field effort to \"low\", not one of \"high\"")
             ("(:frontmatter \"model\")" ":forbid" "" "(\"model\" \"opus\")" "sets frontmatter field model, which is forbidden")
@@ -52,7 +52,7 @@
              (project-with ":constraints ((constraint \"c\" :kinds (:command) :ids (\"ask\") :verdict :require :subject (:frontmatter \"argument-hint\") :values (\"[question]\") \"Entry point.\"))")
              "(command \"ask\" :argument-hint \"[q]\" :description \"d\")"
              "(command \"qa\" :argument-hint \"[q]\" :description \"d\")")
-            :to-equal '("commands/ask/SKILL.md sets frontmatter field argument-hint to \"[q]\", not one of \"[question]\" (constraint \"c\": Entry point.)")))
+            :to-equal '("command \"ask\" sets frontmatter field argument-hint to \"[q]\", not one of \"[question]\" (constraint \"c\": Entry point.)")))
 
   (it "requires exactly the documents a documents subject names"
     (expect (structure-problems
@@ -144,3 +144,30 @@
     (expect (structure-problems (project-with *version-required* ":exhaustive-kinds (:skill)")
                                 "(agent \"a\" :description \"d\")")
             :to-equal '("agent documents exist, but :exhaustive-kinds leaves :agent out"))))
+
+(describe "documents and target blocks"
+  (it "reports a required document that a constraint over the same kinds forbids"
+    (expect (structure-problems
+             (project-with ":constraints ((constraint \"a\" :kinds (:command) :verdict :require :subject (:documents \"x\") \"Why.\") (constraint \"b\" :kinds (:skill :command) :verdict :forbid :subject (:documents \"x\") \"Why.\"))"))
+            :to-satisfy (mentions "constraints \"a\" and \"b\" cannot both hold: one requires \"x\", which the other forbids")))
+
+  (it "accepts a required document that another kind satisfies when one kind is forbidden"
+    (expect (structure-problems
+             (project-with ":constraints ((constraint \"a\" :kinds (:skill :command) :verdict :require :subject (:documents \"x\") \"Why.\") (constraint \"b\" :kinds (:command) :verdict :forbid :subject (:documents \"x\") \"Why.\"))")
+             "(skill \"x\" :description \"d\")")
+            :to-equal '()))
+
+  (it "reports a forbidden document that exists"
+    (expect (structure-problems
+             (project-with ":constraints ((constraint \"a\" :kinds (:agent) :verdict :forbid :subject (:documents \"old\") \"Retired.\"))")
+             "(agent \"old\" :description \"d\")")
+            :to-satisfy (mentions "agent \"old\" exists")))
+
+  (it-each ((":codex ((\"model\" \"gpt-x\"))" "sets frontmatter field model in its :codex block, which is forbidden")
+            (":claude-code ((\"model\" \"opus\"))" "sets frontmatter field model, which is forbidden"))
+      "forbids a field that ~A sets"
+      (block fragment)
+    (expect (structure-problems
+             (project-with ":constraints ((constraint \"no-model\" :kinds (:agent) :verdict :forbid :subject (:frontmatter \"model\") \"Why.\"))")
+             (format nil "(agent \"a\" :description \"d\" ~A)" block))
+            :to-satisfy (mentions fragment))))

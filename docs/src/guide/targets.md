@@ -94,8 +94,8 @@ read in December 2026. Only `:pi` targets write them.
 
 | Check | Example message |
 |---|---|
-| A target's format and name are valid and names are distinct | `target :cursor is not (<format> "<name>" [:output-style "<id>"]) ...` |
-| A named output style exists | `target "codex" names missing output style "gone"` |
+| A target's format and name are valid and names are distinct, ignoring case | `target :cursor is not (<format> "<name>" [:output-style "<id>"]) ...` |
+| A named output style exists and its `:targets` includes the target | `target "codex" names missing output style "gone"` |
 | `:targets` names declared targets that write the kind | `:targets names "pi", whose format :agents-md does not write a agent` |
 | Some target writes each document | `no target writes this output-style` |
 | `:claude-code`, `:codex`, and `:pi` are set only where such a target writes the document | `:codex sets fields, but no :codex target writes this document` |

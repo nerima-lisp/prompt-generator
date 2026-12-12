@@ -9,6 +9,17 @@
      (with-temporary-directory (,output)
        ,@body)))
 
+(defparameter *every-kind*
+  (mapcar #'source
+          '("(instructions \"main\" \"Text.\")"
+            "(skill \"a\" :description \"A.\")"
+            "(reference \"a/b\" \"Text.\")"
+            "(command \"c\" :argument-hint \"[x]\" :description \"C.\")"
+            "(agent \"g\" :description \"G.\")"
+            "(output-style \"o\" :description \"O.\")"
+            "(rule-file \"r\" \"Text.\")"))
+  "One document of each kind, so that every path shape a target writes is in use.")
+
 (describe "managed-output-p"
   (it-each (("skills/a/SKILL.md" t)
             ("skills/a/references/b.md" t)
@@ -28,7 +39,7 @@
             ("docs/agents/a.md" nil))
       "classifies ~A as ~A under the default target"
       (path expected)
-    (expect (and (managed-output-p path *default-targets*) t) :to-be expected))
+    (expect (and (managed-output-p path *default-targets* *every-kind*) t) :to-be expected))
 
   (it-each (("codex/AGENTS.md" t)
             ("codex/agents/a.toml" t)
@@ -45,9 +56,21 @@
       (path expected)
     (expect (and (managed-output-p path (list (make-target :claude-code "claude" nil)
                                               (make-target :codex "codex" nil)
-                                              (make-target :agents-md "pi" nil)))
+                                              (make-target :agents-md "pi" nil))
+                                   *every-kind*)
                  t)
-            :to-be expected)))
+            :to-be expected))
+
+  (it-each (("CLAUDE.md" "(skill \"a\" :description \"A.\")")
+            ("rules/a.md" "(skill \"a\" :description \"A.\")")
+            ("skills/a/SKILL.md" "(instructions \"main\" \"Text.\")")
+            ("agents/a.md" "(agent \"g\" :targets (\"codex\") :description \"G.\")"))
+      "leaves ~A alone when the target writes no document of its kind, given only ~A"
+      (path document)
+    (expect (managed-output-p path (list (make-target :claude-code nil nil)
+                                         (make-target :codex "codex" nil))
+                              (list (source document)))
+            :to-be nil)))
 
 (describe "generate-tree"
   (it "writes each document, then reports nothing to change on a second run"
@@ -74,6 +97,24 @@
       (expect (read-file output "agents/old.md") :to-be nil)
       (expect (read-file output "README.md") :to-equal "keep")
       (expect (read-file output "skills/a/scripts/run.md") :to-equal "keep")))
+
+  (it "keeps a hand-written CLAUDE.md and rules when no source has instructions or rule files"
+    (with-project (source output)
+      (write-sources source "skills/a/SKILL.lisp" "(skill \"a\" :description \"A.\")")
+      (write-file output "CLAUDE.md" "mine")
+      (write-file output "rules/mine.md" "mine")
+      (expect (generate-tree source output) :to-equal '((:write "skills/a/SKILL.md")))
+      (expect (read-file output "CLAUDE.md") :to-equal "mine")
+      (expect (read-file output "rules/mine.md") :to-equal "mine")))
+
+  (it "deletes stale files inside a named target's directory"
+    (with-project (source output)
+      (write-sources source
+                     "project.lisp" "(project :targets ((:codex \"codex\")))"
+                     "agents/b.lisp" "(agent \"b\" :description \"B.\")")
+      (write-file output "codex/agents/old.toml" "stale")
+      (expect (generate-tree source output)
+              :to-equal '((:write "codex/agents/b.toml") (:delete "codex/agents/old.toml")))))
 
   (it "writes nothing when a source has a problem"
     (with-project (source output)

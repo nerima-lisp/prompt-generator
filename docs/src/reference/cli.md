@@ -23,8 +23,11 @@ error, and exits 1.
 
 A managed file is `facts.json` or one of the paths a target's format writes under the target's
 directory, listed in [Targets](../guide/targets.md): for example `CLAUDE.md`, `AGENTS.md`,
-`skills/*/SKILL.md`, `skills/*/references/*.md`, `commands/*.md`, and `agents/*.toml`. Other
-files, such as a skill's scripts, are never touched.
+`skills/*/SKILL.md`, `skills/*/references/*.md`, `commands/*.md`, and `agents/*.toml`. A path
+is managed only while the target writes some document of the kind that path holds, so a
+hand-written `CLAUDE.md` stays when the sources have no instructions. Other files, such as a
+skill's scripts, are never touched. Neither are files that a target removed from `:targets`, or an
+earlier layout, wrote; delete those by hand.
 
 ## check
 

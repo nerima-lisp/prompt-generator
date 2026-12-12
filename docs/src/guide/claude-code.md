@@ -131,10 +131,12 @@ and the generator rejects plain text that Claude Code would rewrite:
 | `(shell-block "node --version")` | a code block fenced with ` ```! ` | skill, command |
 | `(import "docs/api.md")` | `@docs/api.md`, with each space written `\ ` | instructions |
 
-In a skill or command, text or code that contains `$ARGUMENTS`, `$` and a digit, `$` and a declared
-argument name, or one of the variables above is rejected, and so is `` !` `` after a space. Write
-`\$1` for a literal `$1`; Claude Code drops the backslash. In instructions, `@` at the start of a
-word outside a code span is rejected; wrap a literal one in backticks.
+In a skill or command that a Claude Code target writes, text or code that contains `$ARGUMENTS`, `$`
+and a digit, `$` and a declared argument name, or one of the variables above is rejected, and so is
+`` !` `` after a space. Write `\$1` for a literal `$1`; Claude Code drops the backslash, but other
+targets keep it. In instructions that a Claude Code target writes, `@` at the start of a word outside
+a code span is rejected; wrap a literal one in backticks. Documents that only other targets write
+may contain such text as it is.
 
 ## Not checked
 

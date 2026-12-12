@@ -179,9 +179,9 @@ with TLC.\")"
             :to-equal '()))
 
   (it-each (("(project :require ((:skill \"s\" \"with TLA+\")))"
-             "skills/s/SKILL.md does not contain the required phrase \"with TLA+\"")
+             "skill \"s\" does not contain the required phrase \"with TLA+\"")
             ("(project :require ((:skill \"gone\" \"x\")))" "requires a phrase in missing skill \"gone\"")
-            ("(project :forbid (\"BODY\"))" "agents/a.md contains the forbidden phrase \"BODY\""))
+            ("(project :forbid (\"BODY\"))" "agent \"a\" contains the forbidden phrase \"BODY\""))
       "reports ~A"
       (project fragment)
     (expect (phrase-problems project) :to-satisfy (mentions fragment)))

@@ -10,7 +10,7 @@
    #:load-sources
    #:document-kind
    #:document-id
-   #:document-output-path
+   #:document-layout-path
    #:document-source-path
    ;; Rendering
    #:render-document

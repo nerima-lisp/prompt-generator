@@ -5,7 +5,7 @@
     (let ((document (source "(reference \"review/tests\" \"Body.\")")))
       (expect (document-kind document) :to-be :reference)
       (expect (document-id document) :to-equal "review/tests")
-      (expect (document-output-path document) :to-equal "skills/review/references/tests.md")))
+      (expect (document-layout-path document) :to-equal "skills/review/references/tests.md")))
 
   (it-each (("(skill \"x\")" "missing the required option :DESCRIPTION")
             ("(skill \"x\" :description \"d\" :title \"t\")" "unknown option :TITLE")

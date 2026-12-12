@@ -29,12 +29,12 @@
     (expect (problems "(reference \"gone/notes\" \"Body.\")")
             :to-satisfy (mentions "missing skill \"gone\"")))
 
-  (it "rejects two documents with the same output path"
-    (expect (problems *target* *target*) :to-satisfy (mentions "skills/testing/SKILL.md is also generated")))
+  (it "rejects two documents of one kind with the same id"
+    (expect (problems *target* *target*) :to-satisfy (mentions "skill \"testing\" is also defined")))
 
-  (it "rejects output paths that differ only in case"
+  (it "rejects ids of one kind that differ only in case"
     (expect (problems "(agent \"Explore\" :description \"d\")" "(agent \"explore\" :description \"d\")")
-            :to-satisfy (mentions "agents/explore.md is also generated")))
+            :to-satisfy (mentions "agent \"explore\" is also defined")))
 
   (it-each (("(instructions \"C\" \"Body.
 \")" "the text before the first section")

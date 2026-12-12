@@ -91,7 +91,10 @@ when Claude Code does not read that path."
                        (equal (constraint-kinds a) (constraint-kinds b))
                        (not (set-equal (rest sa) (rest sb))))
                   "requires a different set of documents")
-                 ((and (not (eq va vb)) (intersection (rest sa) (rest sb) :test #'string=))
+                 ((and (not (eq va vb))
+                       (intersection (rest sa) (rest sb) :test #'string=)
+                       (subsetp (constraint-kinds (if (eq va :require) a b))
+                                (constraint-kinds (if (eq va :forbid) a b))))
                   (format nil "~:[forbids~;requires~] ~{~S~^, ~}, which the other ~:[requires~;forbids~]"
                           (eq va :require) (intersection (rest sa) (rest sb) :test #'string=)
                           (eq va :require))))))
@@ -135,21 +138,20 @@ cannot hold together, and kinds that :exhaustive-kinds leaves uncovered."
              collect (format nil "~@[~A: ~]:exhaustive-kinds lists ~(~S~), but no constraint covers ~
 every ~(~A~)" prefix kind kind)))))
 
-(defun frontmatter-path-value (document path)
-  "The value at PATH in DOCUMENT's frontmatter, and whether it is present."
-  (let ((entries (document-frontmatter document)))
-    (loop for (key . rest) on path
-          for entry = (and (map-value-p entries) (assoc key entries :test #'string=))
-          do (cond ((null entry) (return (values nil nil)))
-                   ((null rest) (return (values (second entry) t)))
-                   (t (setf entries (second entry)))))))
+(defun path-value (entries path)
+  "The value at PATH in the frontmatter ENTRIES, and whether it is present."
+  (loop for (key . rest) on path
+        for entry = (and (map-value-p entries) (assoc key entries :test #'string=))
+        do (cond ((null entry) (return (values nil nil)))
+                 ((null rest) (return (values (second entry) t)))
+                 (t (setf entries (second entry))))))
 
 (defun section-titles (document)
   (mapcar #'section-title (document-sections document)))
 
 (defun violation (constraint document project control &rest arguments)
   (format nil "~@[~A: ~]~A ~? (~A: ~A)" (document-source-path document)
-          (document-output-path document) control arguments
+          (document-label document) control arguments
           (constraint-label constraint project) (constraint-reason constraint)))
 
 (defun document-violations (constraint document project)
@@ -160,15 +162,22 @@ every ~(~A~)" prefix kind kind)))))
              (list (apply #'violation constraint document project control arguments))))
       (ecase (first subject)
         (:frontmatter
-         (multiple-value-bind (value present) (frontmatter-path-value document (rest subject))
-           (let ((listed (member value values :test #'equal)))
-             (cond ((and required (not present))
-                    (report "lacks ~A, which is required" (subject-text subject)))
-                   ((and required values (not listed))
-                    (report "sets ~A to ~S, not one of ~{~S~^, ~}" (subject-text subject) value values))
-                   ((and (not required) present (or (null values) listed))
-                    (report "sets ~A~:[~; to ~S~], which is forbidden" (subject-text subject) values
-                            value))))))
+         (if required
+             (multiple-value-bind (value present)
+                 (path-value (document-frontmatter document) (rest subject))
+               (cond ((not present)
+                      (report "lacks ~A, which is required" (subject-text subject)))
+                     ((and values (not (member value values :test #'equal)))
+                      (report "sets ~A to ~S, not one of ~{~S~^, ~}" (subject-text subject) value
+                              values))))
+             (loop for (block entries) in (list (list :claude-code (document-frontmatter document))
+                                                (list :codex (document-option document :codex))
+                                                (list :pi (document-option document :pi)))
+                   append (multiple-value-bind (value present) (path-value entries (rest subject))
+                            (when (and present (or (null values) (member value values :test #'equal)))
+                              (report "sets ~A~:[~*~; to ~S~]~:[~*~; in its ~(~S~) block~], which is forbidden"
+                                      (subject-text subject) values value
+                                      (not (eq block :claude-code)) block))))))
         (:section
          (let ((present (member (second subject) (section-titles document) :test #'string=)))
            (cond ((and required (not present)) (report "lacks ~A, which is required" (subject-text subject)))

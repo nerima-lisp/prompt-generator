@@ -48,6 +48,25 @@
                      (make-string 1000 :initial-element #\a) (make-string 537 :initial-element #\b))
              "description and when_to_use have 1537 characters"))
 
+  (it "accepts a description and when_to_use of exactly the listing limit"
+    (expect (source-condition (format nil "(skill \"s\" :description ~S :claude-code ((\"when_to_use\" ~S)))"
+                                      (make-string 1000 :initial-element #\a)
+                                      (make-string 536 :initial-element #\b)))
+            :to-be nil))
+
+  (it "accepts an agent preloading 32 skills and rejects 33"
+    (flet ((agent-with (count)
+             (let ((ids (loop for i below count collect (format nil "s~D" i))))
+               (apply #'problems
+                      (format nil "(agent \"a\" :description \"d\" :claude-code ((\"skills\" (~{~S~^ ~}))))" ids)
+                      (mapcar (lambda (id) (format nil "(skill ~S :description \"d\")" id)) ids)))))
+      (expect (agent-with 32) :not :to-satisfy (mentions "Claude Code preloads only"))
+      (expect (agent-with 33) :to-satisfy (mentions "lists 33 skills; Claude Code preloads only the first 32"))))
+
+  (it "quotes a map key that YAML would read as a boolean or null"
+    (expect (frontmatter-of "(skill \"s\" :description \"d\" :frontmatter ((\"metadata\" ((\"on\" \"x\") (\"null\" \"y\") (\"No\" \"z\")))))")
+            :to-equal (format nil "name: s~%description: d~%metadata:~%  \"on\": x~%  \"null\": \"y\"~%  \"No\": z~%")))
+
   (it "renders lists and lists of maps as YAML block sequences"
     (expect (frontmatter-of "(agent \"a\" :description \"d\" :claude-code ((\"tools\" (\"Read\" \"Grep\")) (\"hooks\" ((\"PreToolUse\" (((\"matcher\" \"Bash\") (\"hooks\" (((\"type\" \"command\") (\"command\" \"./check.sh\")))))))))))")
             :to-equal (format nil "name: a~%description: d~%tools:~%  - Read~%  - Grep~%hooks:~%  PreToolUse:~%    - matcher: Bash~%      hooks:~%        - type: command~%          command: \"./check.sh\"~%")))
@@ -56,7 +75,7 @@
     (expect (render "(rule-file \"api\" :claude-code ((\"paths\" \"src/**\")) \"Body.\")")
             :to-equal (format nil "---~%paths: src/**~%---~%~%Body.~%"))
     (expect (render "(rule-file \"all\" \"Body.\")") :to-equal (format nil "Body.~%"))
-    (expect (document-output-path (source "(rule-file \"all\" \"Body.\")")) :to-equal "rules/all.md")))
+    (expect (document-layout-path (source "(rule-file \"all\" \"Body.\")")) :to-equal "rules/all.md")))
 
 (describe "Claude Code references in frontmatter"
   (it "accepts an agent field naming a project agent and skills naming project skills"

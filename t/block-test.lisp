@@ -136,7 +136,7 @@ b\" is not one line"))))
              "instructions/C.md" "[a](../agents/a.md)"))
       "renders a document link relative to ~*~A"
       (text path expected)
-    (expect (document-output-path (source text)) :to-equal path)
+    (expect (document-layout-path (source text)) :to-equal path)
     (expect (search expected (render text)) :not :to-be nil))
 
   (it "rejects a link to a missing document"

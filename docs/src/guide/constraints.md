@@ -14,9 +14,9 @@ document that breaks a constraint, naming the file, the constraint, and its reas
    (constraint "ask-hint" :kinds (:command) :ids ("ask") :verdict :require
      :subject (:frontmatter "argument-hint") :values ("[question]")
      "Users pass a question to /ask.")
-   (constraint "agent-model" :kinds (:agent) :verdict :require
+   (constraint "no-model" :kinds (:agent) :verdict :forbid
      :subject (:frontmatter "model")
-     "A subagent without a model runs on the session's model.")))
+     "Each subagent runs on the session's model.")))
 ```
 
 | Option | Value |
@@ -33,7 +33,7 @@ The last element is the reason, a string that every violation repeats.
 
 | Subject | `:require` | `:forbid` |
 |---|---|---|
-| `(:frontmatter "key" ...)` | The field is set, to one of `:values` when given. A longer path reaches into a map, such as `("metadata" "version")`. | The field is not set, or not to one of `:values` when given. |
+| `(:frontmatter "key" ...)` | The Claude Code frontmatter (`:frontmatter` and `:claude-code`) sets the field, to one of `:values` when given. A longer path reaches into a map, such as `("metadata" "version")`. | No frontmatter block sets the field, `:codex` and `:pi` included, or none sets it to one of `:values` when given. |
 | `(:section "Title")` | A top-level section has this title. | No top-level section has it. |
 | `(:section-order "A" "B" ...)` | The listed sections that a document has appear in this order. | Not allowed. |
 | `(:preamble)` | Text comes before the first section. | No text comes before it. |

@@ -281,24 +281,25 @@ command; write it with (shell ...), or move the ! next to other text" text)))
 loads as an import; write it with (import ...), or wrap it in backticks" text))))
                  (t (incf index)))))
 
-(defun substitution-errors (document)
-  "Substitutions in DOCUMENT that Claude Code does not perform there, and plain text that it would
-replace."
+(defun substitution-errors (document claude-code-p)
+  "Substitutions in DOCUMENT that Claude Code does not perform there, and, when CLAUDE-CODE-P says a
+Claude Code target writes DOCUMENT, plain text that Claude Code would replace."
   (let ((kind (document-kind document))
         (names (argument-names document)))
     (loop for part in (document-parts document)
           append (typecase part
                    (string
-                    (append (when (member kind *substituting-kinds*)
-                              (substituted-text-errors part names))
-                            (when (eq kind :instructions)
-                              (import-text-errors part))))
+                    (when claude-code-p
+                      (append (when (member kind *substituting-kinds*)
+                                (substituted-text-errors part names))
+                              (when (eq kind :instructions)
+                                (import-text-errors part)))))
                    (code-block
                     (cond ((and (equal (code-block-language part) "!")
                                 (not (member kind *substituting-kinds*)))
                            (list (format nil "shell-block runs only in a skill or command, not in ~
 a ~(~A~)" kind)))
-                          ((member kind *substituting-kinds*)
+                          ((and claude-code-p (member kind *substituting-kinds*))
                            (substituted-text-errors (code-block-text part) names))))
                    (substitution
                     (let ((form (substitution-kind part)) (value (substitution-value part)))

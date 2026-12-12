@@ -1,6 +1,6 @@
 (in-package #:prompt-generator)
 
-(defun existing-managed-files (root targets)
+(defun existing-managed-files (root targets documents)
   (let ((root (uiop:ensure-directory-pathname root)))
     (when (uiop:directory-exists-p root)
       (sort (loop for file in (directory (merge-pathnames
@@ -8,7 +8,7 @@
                                                          :name :wild :type :wild)
                                           root))
                   for path = (enough-namestring file (truename root))
-                  when (and (pathname-name file) (managed-output-p path targets))
+                  when (and (pathname-name file) (managed-output-p path targets documents))
                     collect path)
             #'string<))))
 
@@ -29,9 +29,9 @@
     (source-error (condition)
       (values '() nil (list (princ-to-string condition))))))
 
-(defun stale-files (outputs root project)
+(defun stale-files (outputs root documents project)
   (remove-if (lambda (path) (assoc path outputs :test #'string=))
-             (existing-managed-files root (project-target-list project))))
+             (existing-managed-files root (project-target-list project) documents)))
 
 (defun generate-tree (source output)
   "Write the Markdown for the sources under SOURCE into OUTPUT, and delete managed Markdown that
@@ -48,7 +48,7 @@ list of problems. Nothing is written when there are problems."
                 unless (equal (read-text file) text)
                   do (write-text file text)
                      (push (list :write path) changes))
-          (dolist (path (stale-files outputs root project))
+          (dolist (path (stale-files outputs root documents project))
             (delete-file (merge-pathnames path root))
             (push (list :delete path) changes))
           (values (nreverse changes) '())))))
@@ -67,4 +67,4 @@ from what they generate. An empty list means OUTPUT is current."
                    collect (format nil "~A: ~:[missing~;differs from its source~]; run generate"
                                    path current))
            (mapcar (lambda (path) (format nil "~A: no source generates this file" path))
-                   (stale-files outputs root project)))))))
+                   (stale-files outputs root documents project)))))))

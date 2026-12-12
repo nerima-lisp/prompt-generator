@@ -187,8 +187,13 @@ target writes; :claude-code, :codex, and :pi hold the fields only that agent rea
     (:output-style (format nil "output-styles/~A.md" id))
     (:rule-file (format nil "rules/~A.md" id))))
 
-(defun document-output-path (document)
+(defun document-layout-path (document)
+  "DOCUMENT's path in the source layout, which its source file mirrors with a .lisp extension."
   (output-path-for (document-kind document) (document-id document)))
+
+(defun document-label (document)
+  "How a message names DOCUMENT, which each target writes to its own path."
+  (format nil "~(~A~) ~S" (document-kind document) (document-id document)))
 
 (defun document-frontmatter (document)
   "The Claude Code frontmatter entries in output order, or NIL for a kind without frontmatter."

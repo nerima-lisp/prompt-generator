@@ -169,9 +169,13 @@ limit it with :targets to claude-code targets"
     (append
      (loop for target in targets
            for style = (target-output-style target)
-           when (and style (not (find-document documents :output-style style)))
+           for document = (and style (find-document documents :output-style style))
+           when (and style (null document))
              collect (format nil "~@[~A: ~]~A names missing output style ~S" prefix
-                             (target-label target) style))
+                             (target-label target) style)
+           when (and document (not (writes-p target document)))
+             collect (format nil "~@[~A: ~]~A names output style ~S, whose :targets leaves it out"
+                             prefix (target-label target) style))
      (loop for document in documents
            append (mapcar (lambda (message)
                             (format nil "~@[~A: ~]~A" (document-source-path document) message))
@@ -201,36 +205,49 @@ limit it with :targets to claude-code targets"
             (when *facts*
               (list (cons *facts-file* (render-facts-json *facts*)))))))
 
-(defun managed-in-format-p (format parts)
-  "True when PARTS, a path inside a target's directory, is a file FORMAT writes."
+(defun managed-kinds (format parts)
+  "The kinds whose documents FORMAT writes at PARTS, a path inside a target's directory, or NIL
+when FORMAT writes nothing there."
   (flet ((suffix-p (name suffix)
            (and (> (length name) (length suffix))
                 (string= suffix name :start2 (- (length name) (length suffix))))))
     (let ((n (length parts)))
-      (or (equal parts (list (instruction-file format)))
-          (and (= n 3) (string= (first parts) "skills") (string= (third parts) "SKILL.md"))
-          (and (= n 4) (string= (first parts) "skills") (string= (third parts) "references")
-               (suffix-p (fourth parts) ".md"))
-          (ecase format
-            (:claude-code
-             (and (= n 2) (member (first parts) '("commands" "agents" "output-styles" "rules")
-                                  :test #'string=)
-                  (suffix-p (second parts) ".md")))
-            (:codex
-             (or (and (= n 2) (string= (first parts) "agents") (suffix-p (second parts) ".toml"))
-                 (and (= n 4) (string= (first parts) "skills") (string= (third parts) "agents")
-                      (string= (fourth parts) "openai.yaml"))))
-            ((:pi :agents-md) nil))))))
+      (cond ((equal parts (list (instruction-file format)))
+             (if (eq format :claude-code) '(:instructions) '(:instructions :output-style)))
+            ((and (= n 3) (string= (first parts) "skills") (string= (third parts) "SKILL.md"))
+             (if (eq format :claude-code) '(:skill) '(:skill :command)))
+            ((and (= n 4) (string= (first parts) "skills") (string= (third parts) "references")
+                  (suffix-p (fourth parts) ".md"))
+             '(:reference))
+            (t
+             (ecase format
+               (:claude-code
+                (when (and (= n 2) (suffix-p (second parts) ".md"))
+                  (cdr (assoc (first parts) '(("commands" :command) ("agents" :agent)
+                                              ("output-styles" :output-style) ("rules" :rule-file))
+                              :test #'string=))))
+               (:codex
+                (cond ((and (= n 2) (string= (first parts) "agents") (suffix-p (second parts) ".toml"))
+                       '(:agent))
+                      ((and (= n 4) (string= (first parts) "skills") (string= (third parts) "agents")
+                            (string= (fourth parts) "openai.yaml"))
+                       '(:skill :command))))
+               ((:pi :agents-md) nil)))))))
 
-(defun managed-output-p (path targets)
-  "True when PATH, relative to the output root, is a file one of TARGETS or the facts file owns.
-Files outside these shapes, such as a skill's scripts, are never written or deleted."
+(defun managed-output-p (path targets documents)
+  "True when PATH, relative to the output root, is the facts file or a file of a kind one of TARGETS
+writes some of DOCUMENTS of. Files outside these shapes, such as a skill's scripts, and shapes of a
+kind the target writes nothing of, such as a hand-written CLAUDE.md in a project without
+instructions, are never written or deleted."
   (let ((parts (split-path path)))
     (or (equal parts (list *facts-file*))
         (some (lambda (target)
-                (let ((name (target-name target)))
-                  (if name
-                      (and (rest parts) (string= (first parts) name)
-                           (managed-in-format-p (target-format target) (rest parts)))
-                      (managed-in-format-p (target-format target) parts))))
+                (let* ((name (target-name target))
+                       (inner (if name
+                                  (and (rest parts) (string= (first parts) name) (rest parts))
+                                  parts))
+                       (kinds (and inner (managed-kinds (target-format target) inner))))
+                  (some (lambda (document)
+                          (and (member (document-kind document) kinds) (writes-p target document)))
+                        documents)))
               targets))))

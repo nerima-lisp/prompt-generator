@@ -39,7 +39,7 @@ a hint that is one bracketed word stays plain."
   (if (and (char= (char hint 0) #\[)
            (char= (char hint (1- (length hint))) #\])
            (= 1 (count #\[ hint) (count #\] hint))
-           (not (find #\, hint))
+           (not (find-if (lambda (char) (find char ",{}")) hint))
            (yaml-plain-safe-p (subseq hint 1 (1- (length hint)))))
       hint
       (yaml-scalar hint)))
@@ -48,13 +48,13 @@ a hint that is one bracketed word stays plain."
   (dolist (entry entries)
     (destructuring-bind (key value) entry
       (cond ((map-value-p value)
-             (format stream "~vA~A:~%" indent "" key)
+             (format stream "~vA~A:~%" indent "" (yaml-scalar key))
              (write-frontmatter-entries value stream (+ indent 2)))
             ((consp value)
-             (format stream "~vA~A:~%" indent "" key)
+             (format stream "~vA~A:~%" indent "" (yaml-scalar key))
              (write-yaml-items value stream (+ indent 2)))
             (t
-             (format stream "~vA~A: ~A~%" indent "" key
+             (format stream "~vA~A: ~A~%" indent "" (yaml-scalar key)
                      (if (and (zerop indent) (string= key "argument-hint"))
                          (argument-hint-scalar value)
                          (yaml-scalar value))))))))
@@ -228,7 +228,7 @@ renders as a visible placeholder, which validation reports."
                 append (section-chunks child (1+ level))))))
 
 (defun render-document (document &key (frontmatter (document-frontmatter document))
-                                       (path (document-output-path document)))
+                                       (path (document-layout-path document)))
   "The Markdown text of DOCUMENT with FRONTMATTER, its links relative to PATH. Blocks are separated
 by one blank line, and the text ends with one newline."
   (let ((chunks '())

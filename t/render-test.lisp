@@ -53,7 +53,9 @@ Each variant breaks one rule.
   (it-each (("[question]" "[question]")
             ("add [tag] | list" "add [tag] | list")
             ("[a, b]" "\"[a, b]\"")
-            ("[a] more" "\"[a] more\""))
+            ("[a] more" "\"[a] more\"")
+            ("[a{b]" "\"[a{b]\"")
+            ("[a}b]" "\"[a}b]\""))
       "writes the argument hint ~S as ~S"
       (hint expected)
     (expect (render (format nil "(command \"c\" :argument-hint ~S :description \"d\" \"Body.\")" hint))

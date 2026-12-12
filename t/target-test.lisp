@@ -155,3 +155,43 @@ model_reasoning_effort = \"medium\"~%developer_instructions = \"Say \\\"hi\\\".\
       "writes ~S as ~A"
       (text expected)
     (expect (prompt-generator::toml-string text) :to-equal expected)))
+
+(describe "Claude Code checks on other targets"
+  (it "accepts text Claude Code would substitute in a document only other targets write"
+    (expect (target-problems *three-targets*
+                             "(output-style \"o\" :description \"d\" \"Style.\")"
+                             "(skill \"s\" :description \"d\" :targets (\"codex\") \"Costs $1.\")")
+            :to-equal '()))
+
+  (it "rejects that text in a document a Claude Code target writes"
+    (expect (target-problems *three-targets*
+                             "(output-style \"o\" :description \"d\" \"Style.\")"
+                             "(skill \"s\" :description \"d\" \"Costs $1.\")")
+            :to-satisfy (mentions "has $1, which Claude Code replaces")))
+
+  (it "rejects a shell block in a document a non-Claude target writes"
+    (expect (target-problems *three-targets*
+                             "(output-style \"o\" :description \"d\" \"Style.\")"
+                             "(skill \"s\" :description \"d\" (shell-block \"ls\"))")
+            :to-satisfy (mentions "uses Claude Code substitutions")))
+
+  (it "rejects an output style whose :targets leaves out the target that names it"
+    (expect (target-problems "(project :targets ((:claude-code \"cl\") (:codex \"c\" :output-style \"o\")))"
+                             "(output-style \"o\" :description \"d\" :targets (\"cl\") \"Style.\")")
+            :to-satisfy (mentions "target \"c\" names output style \"o\", whose :targets leaves it out")))
+
+  (it "rejects target names that differ only in case"
+    (expect (source-error-message (source-condition "(project :targets ((:codex \"A\") (:agents-md \"a\")))"))
+            :to-satisfy (lambda (message) (search ":targets names a target twice" message))))
+
+  (it "accepts every Codex reasoning effort, including ultra"
+    (expect (source-condition "(agent \"a\" :description \"d\" :codex ((\"model_reasoning_effort\" \"ultra\")))")
+            :to-be nil))
+
+  (it "accepts a 500-character compatibility and rejects 501"
+    (expect (source-condition (format nil "(skill \"s\" :description \"d\" :frontmatter ((\"compatibility\" ~S)))"
+                                      (make-string 500 :initial-element #\a)))
+            :to-be nil)
+    (expect (source-condition (format nil "(skill \"s\" :description \"d\" :frontmatter ((\"compatibility\" ~S)))"
+                                      (make-string 501 :initial-element #\a)))
+            :not :to-be nil)))
