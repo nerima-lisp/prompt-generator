@@ -263,12 +263,12 @@ writes bare, in its plain text."
 
 ;;; Sentence checks over the rendered prose, split and counted as :unique-sentence-words does.
 
-(defun long-sentence-errors (documents project)
+(defun long-sentence-errors (documents project sentence-cache)
   "With :max-sentence-words, every sentence with more words than it allows."
   (let ((limit (and project (project-max-sentence-words project))))
     (when limit
       (loop for document in documents
-            append (loop for sentence in (document-sentences document)
+            append (loop for sentence in (cdr (assoc document sentence-cache :test #'eq))
                          for count = (word-count sentence)
                          when (> count limit)
                            collect (format nil "~@[~A: ~]~A has a sentence of ~D words, over ~
@@ -291,7 +291,7 @@ characters."
                              collect (format nil "~A ~A ~A" a b c))
                        :test #'string=)))
 
-(defun similar-sentence-errors (documents project)
+(defun similar-sentence-errors (documents project sentence-cache)
   "With :similar-sentence-percent P, every pair of sentences in different documents, each of at
 least :unique-sentence-words words, whose sets of word trigrams A and B have
 100 |A ∩ B| >= P |A ∪ B|. A pair of equal sentences is left to :unique-sentence-words."
@@ -299,7 +299,7 @@ least :unique-sentence-words words, whose sets of word trigrams A and B have
         (limit (and project (project-unique-sentence-words project))))
     (when (and percent limit)
       (let* ((entries (coerce (loop for document in documents
-                                    append (loop for sentence in (document-sentences document)
+                                    append (loop for sentence in (cdr (assoc document sentence-cache :test #'eq))
                                                  for grams = (word-trigrams sentence)
                                                  when (and grams (>= (word-count sentence) limit))
                                                    collect (list document sentence grams)))

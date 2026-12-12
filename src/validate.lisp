@@ -238,7 +238,7 @@ sentence are dropped."
   "The number of words in the normalized SENTENCE."
   (1+ (count #\Space sentence)))
 
-(defun repeated-sentence-errors (documents project)
+(defun repeated-sentence-errors (documents project sentence-cache)
   "With :unique-sentence-words, every sentence of at least that many words that two documents both
 contain, which would drift apart when only one of them is edited."
   (let ((limit (and project (project-unique-sentence-words project)))
@@ -246,7 +246,7 @@ contain, which would drift apart when only one of them is edited."
         (errors '()))
     (when limit
       (dolist (document documents)
-        (dolist (sentence (document-sentences document))
+        (dolist (sentence (cdr (assoc document sentence-cache :test #'eq)))
           (when (>= (word-count sentence) limit)
             (let ((first (gethash sentence owners)))
               (if first
@@ -510,7 +510,11 @@ contains it; remove the exception" (source-location prefix phrase) (forbidden-ph
   "Every problem in DOCUMENTS and PROJECT as a list of messages, each prefixed with the source
 path it concerns. An empty list means the sources can be generated."
   (with-project-values (project)
-    (let ((titles (section-title-index documents)))
+    (let ((titles (section-title-index documents))
+          (sentence-cache
+            (when (and project (or (project-unique-sentence-words project)
+                                   (project-max-sentence-words project)))
+              (mapcar (lambda (document) (cons document (document-sentences document))) documents))))
       (append
        (duplicate-errors documents)
        (loop for document in documents
@@ -521,9 +525,9 @@ path it concerns. An empty list means the sources can be generated."
                                              titles)))
        (unused-fact-errors documents project)
        (unused-principle-errors documents project)
-       (repeated-sentence-errors documents project)
-       (long-sentence-errors documents project)
-       (similar-sentence-errors documents project)
+       (repeated-sentence-errors documents project sentence-cache)
+       (long-sentence-errors documents project sentence-cache)
+       (similar-sentence-errors documents project sentence-cache)
        (budget-errors documents project)
        (rule-errors documents project)
        (structure-errors documents project)
