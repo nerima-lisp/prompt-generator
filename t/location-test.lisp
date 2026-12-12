@@ -165,4 +165,41 @@
            (second (location-source (format nil "(agent \"b\" :description \"B.\"~%~%\"The quick brown fox walks.\")") "agents/b.lisp"))
            (message (find-if (lambda (s) (search "similar to one in" s)) (validate (list first second) project))))
       (expect (subseq message 0 16) :to-equal "agents/b.lisp:3:")))
-)
+
+  (it-each ((":description-budget \"x\"") (":unique-sentence-words \"x\"")
+            (":max-sentence-words \"x\"") (":similar-sentence-percent \"x\"")
+            (":forbid (1)") (":facts (1)") (":label-sets (1)")
+            (":require (1)") (":exhaustive (1)") (":actions (:push) :exhaustive (:push 42)")
+            (":require ((:agent \"a\" \"ok\") 7)"))
+      "locates the project value ~A" (option)
+    (let ((message (location-error (format nil "(project~%~%~%~%~% ~A)" option) "project.lisp")))
+      (expect (subseq message 0 15) :to-equal "project.lisp:6:")))
+  (it "locates a multiline exhaustive list with a bare value"
+    (let ((message (location-error (format nil "(project :actions (:push)~%~% :exhaustive (:push~% 42))") "project.lisp")))
+      (expect (subseq message 0 15) :to-equal "project.lisp:3:")))
+  (it "locates documents constraints at each constraint"
+    (let* ((project (location-source (format nil "(project :constraints (~%~%(constraint \"need-b\" :kinds (:agent) :verdict :require :subject (:documents \"b\") \"Need b.\")~%(constraint \"no-a\" :kinds (:agent) :verdict :forbid :subject (:documents \"a\") \"No a.\")))") "project.lisp"))
+           (document (location-source "(agent \"a\" :description \"A.\")" "agents/a.lisp"))
+           (messages (validate (list document) project)))
+      (dolist (fragment '("no agent \"b\" exists" "agent \"a\" is not one of"))
+        (let ((message (find-if (lambda (s) (search fragment s)) messages)))
+          (expect (subseq message 0 15) :to-equal "project.lisp:3:")))
+      (let ((message (find-if (lambda (s) (search "agent \"a\" exists" s)) messages)))
+        (expect (subseq message 0 15) :to-equal "project.lisp:4:"))))
+  (it "locates missing rules at the exhaustive entry"
+    (let* ((project (location-source (format nil "(project :actions (:push :merge) :dimensions ((:owner :own)) :exhaustive (~%~%(:push (:owner :own))~% :merge))") "project.lisp"))
+           (messages (validate nil project))
+           (push-message (find-if (lambda (s) (search ":PUSH has no rule" s)) messages))
+           (merge-message (find-if (lambda (s) (search ":MERGE has no rule" s)) messages)))
+      (expect (subseq push-message 0 15) :to-equal "project.lisp:3:")
+      (expect (subseq merge-message 0 15) :to-equal "project.lisp:1:")))
+  (it "renders provenance identically for representative documents"
+    (let* ((project (location-source "(project :facts ((\"f\" \"Fact text.\")))" "project.lisp"))
+           (documents
+             (list
+              (location-source "(reference \"s/notes\" :title \"Notes\" \"Intro.\" (ol :start 9 (item \"Parent\" (ul \"Child\") (code-block :language \"sh\" \"echo ok\")) \"Next\") (table :columns (\"Name\" \"Value\") (row \"A\" \"B\")))" "skills/s/references/notes.lisp")
+              (location-source "(agent \"a\" :description \"A.\" \"See \" (link \"https://example.com\" \"guide\") \". \" (fact \"f\") (section \"Rules\" (rule \"r\" :action :push :verdict :allow \"Push carefully.\")))" "agents/a.lisp"))))
+      (prompt-generator::with-project-values (project)
+        (dolist (document documents)
+          (expect (prompt-generator::document-provenance document)
+                  :to-equal (render-document document :frontmatter nil)))))))

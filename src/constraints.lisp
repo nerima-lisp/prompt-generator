@@ -203,15 +203,15 @@ every ~(~A~)" (source-location prefix (project-exhaustive-kinds project)) kind k
          (loop for id in ids
                unless (member id present :test #'string=)
                  collect (format nil "~@[~A: ~]no ~{~(~A~)~^ or ~} ~S exists ~A"
-                                 (project-source-path project) kinds id label))
+                                 (source-location (project-source-path project) constraint) kinds id label))
          (loop for id in present
                unless (member id ids :test #'string=)
                  collect (format nil "~@[~A: ~]~{~(~A~)~^ or ~} ~S is not one of ~{~S~^, ~} ~A"
-                                 (project-source-path project) kinds id ids label)))
+                                 (source-location (project-source-path project) constraint) kinds id ids label)))
         (loop for id in present
               when (member id ids :test #'string=)
                 collect (format nil "~@[~A: ~]~{~(~A~)~^ or ~} ~S exists ~A"
-                                (project-source-path project) kinds id label)))))
+                                (source-location (project-source-path project) constraint) kinds id label)))))
 
 (defun constraint-violations (documents project)
   (loop for constraint in (project-constraints project)

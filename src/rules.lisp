@@ -112,12 +112,12 @@ otherwise admit no situation and silently require nothing."
   "Disagreements among the rules for ACTION, and, when ACTION is exhaustive, the situations no
 rule reaches."
   (let* ((own (remove-if-not (lambda (entry) (eq (rule-action (car entry)) action)) entries))
-         (scopes (mapcar #'rest (remove action (project-exhaustive project) :key #'first :test-not #'eq)))
+         (scopes (remove action (project-exhaustive project) :key #'first :test-not #'eq))
          (dimensions (remove-if-not (lambda (dimension)
                                       (or (some (lambda (entry)
                                                   (assoc (first dimension) (rule-conditions (car entry))))
                                                 own)
-                                          (some (lambda (scope) (assoc (first dimension) scope))
+                                          (some (lambda (scope) (assoc (first dimension) (rest scope)))
                                                 scopes)))
                                     (project-dimensions project)))
          (reported '())
@@ -135,11 +135,13 @@ rule reaches."
         (dolist (entry winners)
           (push situation (rest (assoc entry wins))))
         (setf applied (union applied applicable))
-        (when (and (null applicable)
-                   (some (lambda (scope) (conditions-admit-p scope situation)) scopes))
-          (push (format nil "~@[~A: ~]~S has no rule~@[ ~A~]" (project-source-path project) action
-                        (and situation (situation-text situation)))
-                errors))
+        (let ((scope (and (null applicable)
+                          (find-if (lambda (entry) (conditions-admit-p (rest entry) situation)) scopes))))
+          (when scope
+            (push (format nil "~@[~A: ~]~S has no rule~@[ ~A~]"
+                          (source-location (project-source-path project) scope) action
+                          (and situation (situation-text situation)))
+                  errors)))
         (loop for (a . rest) on winners
               do (dolist (b rest)
                    (unless (or (eq (rule-verdict (car a)) (rule-verdict (car b)))
