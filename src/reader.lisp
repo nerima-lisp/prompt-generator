@@ -355,14 +355,55 @@ list of entries, or a list of those values"))
 (defun phrase-p (value)
   (and (stringp value) (notevery (lambda (char) (member char '(#\Space #\Tab #\Newline #\Return))) value)))
 
+(defun subject-p (subject)
+  (and (consp subject) (member (first subject) *subjects*)
+       (every #'stringp (rest subject))
+       (case (first subject)
+         (:frontmatter (and (rest subject) (every #'frontmatter-key-p (rest subject))))
+         (:section (and (= (length subject) 2) (one-line-text-p (second subject))))
+         (:section-order (and (cddr subject) (every #'one-line-text-p (rest subject))
+                              (= (length (rest subject))
+                                 (length (remove-duplicates (rest subject) :test #'string=)))))
+         (:preamble (null (rest subject)))
+         (:documents (rest subject)))))
+
+(defun parse-constraint (path form)
+  (let ((id (second form)))
+    (unless (and (operator-name-p form "CONSTRAINT") (stringp id) (id-segment-p id))
+      (source-fail path "~S is not (constraint \"<id>\" :kinds ... :verdict ... :subject ... \"<reason>\")"
+                   form))
+    (multiple-value-bind (options body)
+        (split-options path (cddr form) '(:kinds :ids :verdict :subject :values))
+      (destructuring-bind (&key kinds ids verdict subject values) options
+        (unless (and (consp kinds) (keyword-set-p kinds)
+                     (every (lambda (kind) (assoc kind *kinds*)) kinds))
+          (source-fail path "constraint ~S needs :kinds, a list of document kinds such as :skill" id))
+        (unless (and (listp ids)
+                     (every (lambda (value)
+                              (and (stringp value)
+                                   (some (lambda (kind) (valid-id-p kind value)) kinds)))
+                            ids))
+          (source-fail path "constraint ~S: :ids needs a list of ids of its kinds' documents" id))
+        (unless (member verdict '(:require :forbid))
+          (source-fail path "constraint ~S needs :verdict :require or :forbid" id))
+        (unless (subject-p subject)
+          (source-fail path "constraint ~S needs :subject, one of (:frontmatter \"key\" ...), ~
+(:section \"title\"), (:section-order \"title\" \"title\" ...), (:preamble), or ~
+(:documents \"id\" ...)" id))
+        (unless (and (listp values) (every #'frontmatter-value-p values))
+          (source-fail path "constraint ~S: :values needs a list of frontmatter values" id))
+        (unless (and (= (length body) 1) (phrase-p (first body)))
+          (source-fail path "constraint ~S needs one string that gives its reason" id))
+        (make-constraint id kinds ids verdict subject values (first body))))))
+
 (defun parse-project (path form)
   (multiple-value-bind (options body)
       (split-options path (rest form) '(:description-budget :facts :actions :exhaustive :dimensions
-                                        :require :forbid))
+                                        :require :forbid :constraints :exhaustive-kinds))
     (when body
       (source-fail path "project takes only options, got ~S" body))
     (destructuring-bind (&key description-budget facts actions exhaustive dimensions
-                           ((:require required)) ((:forbid forbidden)))
+                           ((:require required)) ((:forbid forbidden)) constraints exhaustive-kinds)
         options
       (unless (typep description-budget '(or null (integer 0)))
         (source-fail path ":description-budget needs a non-negative integer"))
@@ -390,6 +431,11 @@ names and values"))
 phrase is not blank"))
       (unless (and (listp forbidden) (every #'phrase-p forbidden))
         (source-fail path ":forbid needs a list of strings that are not blank"))
+      (unless (listp constraints)
+        (source-fail path ":constraints needs a list of (constraint ...) forms"))
+      (unless (and (keyword-set-p exhaustive-kinds)
+                   (every (lambda (kind) (assoc kind *kinds*)) exhaustive-kinds))
+        (source-fail path ":exhaustive-kinds needs a list of distinct document kinds"))
       (make-project :description-budget description-budget
                     :facts (parse-facts path facts)
                     :actions actions
@@ -397,6 +443,8 @@ phrase is not blank"))
                     :dimensions dimensions
                     :required-phrases required
                     :forbidden-phrases forbidden
+                    :constraints (mapcar (lambda (form) (parse-constraint path form)) constraints)
+                    :exhaustive-kinds exhaustive-kinds
                     :source-path path))))
 
 (defun parse-form (form &optional path)

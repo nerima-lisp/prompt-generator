@@ -102,9 +102,21 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
   (sections '() :type list :read-only t)
   (source-path nil :read-only t))
 
+(defstruct (constraint (:constructor make-constraint (id kinds ids verdict subject values reason)))
+  "What the documents of KINDS, or only those named in IDS, must or must not contain. SUBJECT is
+(:frontmatter key ...), (:section title), (:section-order title ...), (:preamble), or
+(:documents id ...); VALUES narrows a frontmatter subject to the listed values."
+  (id "" :type string :read-only t)
+  (kinds '() :type list :read-only t)
+  (ids '() :type list :read-only t)
+  (verdict nil :type keyword :read-only t)
+  (subject '() :type list :read-only t)
+  (values '() :type list :read-only t)
+  (reason "" :type string :read-only t))
+
 (defstruct (project (:constructor make-project
                         (&key description-budget facts actions exhaustive dimensions required-phrases
-                           forbidden-phrases source-path)))
+                           forbidden-phrases constraints exhaustive-kinds source-path)))
   (description-budget nil :type (or null (integer 0)) :read-only t)
   (facts '() :type list :read-only t)
   (actions '() :type list :read-only t)
@@ -114,6 +126,8 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
   (dimensions '() :type list :read-only t)
   (required-phrases '() :type list :read-only t)
   (forbidden-phrases '() :type list :read-only t)
+  (constraints '() :type list :read-only t)
+  (exhaustive-kinds '() :type list :read-only t)
   (source-path nil :read-only t))
 
 (defvar *facts* '()

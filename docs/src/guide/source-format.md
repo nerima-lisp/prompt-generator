@@ -170,4 +170,5 @@ Markdown:
 | `:description-budget` | Byte limit on the descriptions of skills, commands, and agents; see [Checks](../reference/checks.md). |
 | `:facts` | Named values; see [Facts](facts.md). |
 | `:actions`, `:dimensions`, `:exhaustive` | The vocabulary of rules; see [Rules](rules.md). |
+| `:constraints`, `:exhaustive-kinds` | What documents must or must not contain; see [Constraints](constraints.md). |
 | `:require`, `:forbid` | Phrases a document must keep or no document may contain; see [Rules](rules.md#phrases). |

@@ -298,4 +298,5 @@ path it concerns. An empty list means the sources can be generated."
      (unused-fact-errors documents project)
      (budget-errors documents project)
      (rule-errors documents project)
+     (structure-errors documents project)
      (phrase-errors documents project))))

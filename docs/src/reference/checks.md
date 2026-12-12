@@ -39,6 +39,9 @@ These are collected across all sources and reported together:
 | A reference's skill exists | `reference belongs to missing skill "gone"` |
 | A `ref` names an existing document | `ref to missing skill "x"` |
 | A document link names an existing document | `link to missing skill "x"` |
+| Constraints that can be met and that name what Claude Code reads | `constraints "a" and "b" cannot both hold: one requires what the other forbids, and both apply to some document`, `constraint "c" names frontmatter field allowed-tools, which Claude Code does not read in a agent (...)` |
+| Every kind covered when `:exhaustive-kinds` is declared | `:exhaustive-kinds lists :skill, but no constraint covers every skill`, `agent documents exist, but :exhaustive-kinds leaves :agent out` |
+| Documents meet the constraints | `skills/s/SKILL.md lacks frontmatter field metadata.version, which is required (constraint "version": Releases read it.)` |
 | Substitutions only where Claude Code performs them, and no plain text it would rewrite | `text "Costs $1." has $1, which Claude Code replaces; write it with (argument ...), or write \$1 for the literal text`, `import works only in instructions, not in a skill` |
 | Frontmatter that names a skill or an agent names one that exists and can be used there | `:frontmatter field "skills" names missing skill "gone"`, `:frontmatter field "skills" names "qa", whose disable-model-invocation keeps it from being preloaded` |
 | Text holds no line that Markdown would read as a block | `section "A": line "- item" would render as a list item; write the list with (ul ...)` |
