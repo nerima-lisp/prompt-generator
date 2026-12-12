@@ -158,6 +158,15 @@ sentence are dropped."
                        result)
             :test #'string=)))
 
+(defun document-sentences (document)
+  "The distinct sentences of DOCUMENT's paragraphs, list items, and headings, normalized."
+  (remove-duplicates (mapcan #'sentences (prose-blocks (render-document document :frontmatter nil)))
+                     :test #'string=))
+
+(defun word-count (sentence)
+  "The number of words in the normalized SENTENCE."
+  (1+ (count #\Space sentence)))
+
 (defun repeated-sentence-errors (documents project)
   "With :unique-sentence-words, every sentence of at least that many words that two documents both
 contain, which would drift apart when only one of them is edited."
@@ -166,11 +175,8 @@ contain, which would drift apart when only one of them is edited."
         (errors '()))
     (when limit
       (dolist (document documents)
-        (dolist (sentence (remove-duplicates
-                           (mapcan #'sentences
-                                   (prose-blocks (render-document document :frontmatter nil)))
-                           :test #'string=))
-          (when (>= (1+ (count #\Space sentence)) limit)
+        (dolist (sentence (document-sentences document))
+          (when (>= (word-count sentence) limit)
             (let ((first (gethash sentence owners)))
               (if first
                   (push (format nil "~@[~A: ~]~A repeats a sentence of ~A: ~S; keep it in one ~
