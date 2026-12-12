@@ -661,14 +661,14 @@ macOS and Windows file systems do")))
           (source-fail path "unbalanced parentheses or an unterminated string"))))))
 
 (defun read-source-file (file &optional (label (namestring file)))
-  "Read the single form in FILE, labeling errors with LABEL."
+  "Read the single form in FILE, unparsed, labeling errors with LABEL."
   (let ((forms (handler-case (with-open-file (stream file :external-format :utf-8)
                                (read-forms stream label))
                  (source-error (condition) (error condition))
                  (error (condition) (source-fail label "cannot read source: ~A" condition)))))
     (unless (= (length forms) 1)
       (source-fail label "a source file holds exactly one form, found ~D" (length forms)))
-    (parse-form (first forms) label)))
+    (first forms)))
 
 (defun source-files (directory)
   (sort (mapcar #'namestring
@@ -677,18 +677,29 @@ macOS and Windows file systems do")))
                                             (uiop:ensure-directory-pathname directory))))
         #'string<))
 
+(defun read-source-forms (directory)
+  "The single form of every .lisp file under DIRECTORY, as (label . form) in path order, where the
+label is the path relative to DIRECTORY."
+  (let ((root (uiop:ensure-directory-pathname (truename directory))))
+    (loop for file in (source-files root)
+          for label = (enough-namestring file root)
+          collect (cons label (read-source-file file label)))))
+
+(defun parse-sources (entries)
+  "Parse ENTRIES, each (label . form). Returns the documents and the project, or NIL when no
+project form exists."
+  (let ((documents '()) (projects '()))
+    (loop for (label . form) in entries
+          for item = (parse-form form label)
+          do (if (project-p item) (push item projects) (push item documents)))
+    (when (rest projects)
+      (setf projects (nreverse projects))
+      (source-fail (project-source-path (second projects))
+                   "a second project form; the first is in ~A"
+                   (project-source-path (first projects))))
+    (values (nreverse documents) (first projects))))
+
 (defun load-sources (directory)
   "Read every .lisp file under DIRECTORY. Returns the documents and the project, or NIL when
 no project form exists. Source paths are relative to DIRECTORY."
-  (let* ((root (uiop:ensure-directory-pathname (truename directory)))
-         (documents '())
-         (projects '()))
-    (dolist (file (source-files root))
-      (let* ((label (enough-namestring file root))
-             (item (read-source-file file label)))
-        (if (project-p item) (push item projects) (push item documents))))
-    (when (rest projects)
-      (source-fail (project-source-path (first projects))
-                   "a second project form; the first is in ~A"
-                   (project-source-path (second projects))))
-    (values (nreverse documents) (first projects))))
+  (parse-sources (read-source-forms directory)))
