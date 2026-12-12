@@ -71,6 +71,8 @@ Inline parts are concatenated without separators:
   `"id"` is the target's id, such as `"review/tests"` for a reference. The target document must
   have exactly one section with that title.
 - `(fact "name")` renders a project fact; see [Facts](facts.md).
+- `(rule "id" :action ... :verdict ... text ...)` renders its text and marks it as a permission
+  the checker compares with other rules; see [Rules](rules.md).
 
 The generator separates blocks with one blank line and ends the file with one newline, so the
 text of a block cannot be empty or start or end with a line break.
@@ -85,3 +87,10 @@ Markdown:
   :description-budget 4000
   :facts (("trusted-github-owners" ("takeokunn" "nerima-lisp"))))
 ```
+
+| Option | Meaning |
+|---|---|
+| `:description-budget` | Byte limit on the descriptions of skills, commands, and agents; see [Checks](../reference/checks.md). |
+| `:facts` | Named values; see [Facts](facts.md). |
+| `:actions`, `:dimensions`, `:exhaustive` | The vocabulary of rules; see [Rules](rules.md). |
+| `:require`, `:forbid` | Phrases a document must keep or no document may contain; see [Rules](rules.md#phrases). |

@@ -17,9 +17,12 @@ data and refuses to write output until every one of them resolves.
 - A fact, a value shared with configuration, is defined once, used at least once, and exported
   as `facts.json`.
 - Byte and line limits, and a total budget for the descriptions an agent loads up front.
+- Permissions marked as [rules](guide/rules.md) give one verdict in every situation, and the
+  situations a project lists as exhaustive each have a rule.
+- Phrases the project requires are present, and phrases it forbids are absent.
 - The committed Markdown is what the sources generate, with no stray managed files.
 
-[Checks](reference/checks.md) lists every rule with its message.
+[Checks](reference/checks.md) lists every check with its message.
 
 ## Start here
 

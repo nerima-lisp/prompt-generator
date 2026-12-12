@@ -134,6 +134,43 @@ are case-insensitive by default."
             (setf (gethash path seen) document))))
     (nreverse errors)))
 
+(defun normalized (text)
+  "TEXT in lower case with each run of whitespace reduced to one space, so that a phrase matches
+however the Markdown wraps it."
+  (string-trim " "
+               (with-output-to-string (out)
+                 (let ((space nil))
+                   (loop for char across text
+                         do (if (member char '(#\Space #\Tab #\Newline #\Return))
+                                (setf space t)
+                                (progn (when space (write-char #\Space out))
+                                       (setf space nil)
+                                       (write-char (char-downcase char) out))))))))
+
+(defun phrase-errors (documents project)
+  "Required phrases a document lacks and forbidden phrases a document contains."
+  (when project
+    (let ((prefix (project-source-path project))
+          (texts (mapcar (lambda (document) (normalized (render-document document))) documents)))
+      (append
+       (loop for (kind id phrase) in (project-required-phrases project)
+             for position = (position-if (lambda (document)
+                                           (and (eq (document-kind document) kind)
+                                                (string= (document-id document) id)))
+                                         documents)
+             if (null position)
+               collect (format nil "~@[~A: ~]requires a phrase in missing ~(~A~) ~S" prefix kind id)
+             else
+               unless (search (normalized phrase) (nth position texts))
+                 collect (format nil "~@[~A: ~]~A does not contain the required phrase ~S" prefix
+                                 (document-output-path (nth position documents)) phrase))
+       (loop for document in documents
+             for text in texts
+             append (loop for phrase in (project-forbidden-phrases project)
+                          when (search (normalized phrase) text)
+                            collect (format nil "~@[~A: ~]~A contains the forbidden phrase ~S"
+                                            prefix (document-output-path document) phrase)))))))
+
 (defun validate (documents &optional project)
   "Every problem in DOCUMENTS and PROJECT as a list of messages, each prefixed with the source
 path it concerns. An empty list means the sources can be generated."
@@ -145,4 +182,6 @@ path it concerns. An empty list means the sources can be generated."
                             (format nil "~@[~A: ~]~A" (document-source-path document) message))
                           (document-errors document documents)))
      (unused-fact-errors documents project)
-     (budget-errors documents project))))
+     (budget-errors documents project)
+     (rule-errors documents project)
+     (phrase-errors documents project))))

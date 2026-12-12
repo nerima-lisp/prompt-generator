@@ -10,8 +10,8 @@
   (and (stringp value) (plusp (length value)) (notany #'line-break-or-control-p value)))
 
 ;;; A document's body and every section body are lists of inline parts: strings, which are
-;;; Markdown copied verbatim, REFs, which render as the quoted title of a section, and FACT-REFs,
-;;; which render a project fact.
+;;; Markdown copied verbatim, REFs, which render as the quoted title of a section, FACT-REFs,
+;;; which render a project fact, and RULEs, which render their own inline parts.
 
 (defstruct (ref (:constructor make-ref (kind id title)))
   (kind nil :type keyword :read-only t)
@@ -20,6 +20,20 @@
 
 (defstruct (fact-ref (:constructor make-fact-ref (name)))
   (name "" :type string :read-only t))
+
+;;; A RULE renders its body like any other inline parts, and also tells the checker which VERDICT
+;;; applies to ACTION in every situation its CONDITIONS admit. CONDITIONS is a list of
+;;; (dimension value ...) entries; a dimension it leaves out admits every value.
+
+(defparameter *verdicts* '(:allow :ask :forbid))
+
+(defstruct (rule (:constructor make-rule (id action conditions verdict overrides body)))
+  (id "" :type string :read-only t)
+  (action nil :type keyword :read-only t)
+  (conditions '() :type list :read-only t)
+  (verdict nil :type keyword :read-only t)
+  (overrides '() :type list :read-only t)
+  (body '() :type list :read-only t))
 
 (defstruct (section (:constructor make-section (title body children)))
   (title "" :type string :read-only t)
@@ -34,9 +48,18 @@
   (sections '() :type list :read-only t)
   (source-path nil :read-only t))
 
-(defstruct (project (:constructor make-project (&key description-budget facts source-path)))
+(defstruct (project (:constructor make-project
+                        (&key description-budget facts actions exhaustive dimensions required-phrases
+                           forbidden-phrases source-path)))
   (description-budget nil :type (or null (integer 0)) :read-only t)
   (facts '() :type list :read-only t)
+  (actions '() :type list :read-only t)
+  ;; Each entry is (action (dimension value ...) ...): every situation the conditions admit needs a
+  ;; rule for ACTION.
+  (exhaustive '() :type list :read-only t)
+  (dimensions '() :type list :read-only t)
+  (required-phrases '() :type list :read-only t)
+  (forbidden-phrases '() :type list :read-only t)
   (source-path nil :read-only t))
 
 (defvar *facts* '()
@@ -106,8 +129,13 @@ also accepts :max-bytes and :max-lines.")
     (walk-sections function (section-children section))))
 
 (defun document-parts (document)
-  "Every inline part of DOCUMENT in output order."
-  (let ((parts (copy-list (document-preamble document))))
-    (walk-sections (lambda (section) (setf parts (append parts (section-body section))))
-                   (document-sections document))
-    parts))
+  "Every inline part of DOCUMENT in output order, each rule followed by the parts of its body."
+  (let ((parts '()))
+    (flet ((add (list)
+             (dolist (part list)
+               (push part parts)
+               (when (rule-p part)
+                 (dolist (inner (rule-body part)) (push inner parts))))))
+      (add (document-preamble document))
+      (walk-sections (lambda (section) (add (section-body section))) (document-sections document)))
+    (nreverse parts)))

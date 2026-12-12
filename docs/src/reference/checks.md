@@ -16,7 +16,8 @@ A source that fails one of these stops reading, so it is the only problem report
 | One-line option strings and section titles, without control characters | `option :DESCRIPTION needs a non-empty one-line string` |
 | Frontmatter keys that are plain, distinct, and not already written | `:frontmatter sets "name", which the document already sets` |
 | No text after a section at the same level | `text "..." follows a section; move it into a section` |
-| Well-formed `ref` and `fact` | `malformed ref ...` |
+| Well-formed `ref`, `fact`, and `rule` | `malformed ref ...`, `rule "r" needs :verdict, one of :ALLOW, :ASK, :FORBID` |
+| Well-formed project options | `:dimensions needs a list of (:dimension :value ...) entries with distinct names and values` |
 | At most one `project` | `a second project form; the first is in ...` |
 | No `#.` evaluation, and a readable UTF-8 file | `cannot read source: ...` |
 | No `#n=` labels or dotted lists | `#= is not allowed in a source`, `a dotted list is not allowed in a source` |
@@ -35,6 +36,23 @@ These are collected across all sources and reported together:
 | ... and exactly one section in it | `ref to missing section "Tone" in ...`, `ref to section "Same" is ambiguous: 2 sections in ...` |
 | A used fact is defined | `fact "x" is not defined in the project` |
 | A defined fact is used | `fact "x" is not used by any document` |
+
+## Rules and phrases
+
+See [Rules](../guide/rules.md) for what these mean.
+
+| Rule | Example message |
+|---|---|
+| A rule's action, dimensions, and values are declared | `rule "r" names unknown action :MERGE` |
+| A declared action is used | `action :MERGE is not used by any rule` |
+| Rule ids are distinct | `rule "r" is defined twice; the first is in ...` |
+| `:overrides` names a rule for the same action that can apply together with it | `rule "a" overrides missing rule "gone"`, `rule "a" overrides rule "b", but the two never apply together` |
+| Overrides form no cycle | `overrides form a cycle: "a", "b"` |
+| Applicable rules agree | `rules "a" (allow) and "b" (ask) disagree on :PUSH when owner=own; give the one that should win :overrides` |
+| An `:exhaustive` scope names declared dimensions and values | `:exhaustive scope for :PUSH names :OTHR, which is not a value of :OWNER` |
+| An exhaustive action has a rule in every situation | `:PUSH has no rule when owner=other` |
+| A required phrase is present | `skills/s/SKILL.md does not contain the required phrase "..."` |
+| A forbidden phrase is absent | `agents/a.md contains the forbidden phrase "..."` |
 
 ## Limits
 

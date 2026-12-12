@@ -52,10 +52,54 @@
       (source-fail path "malformed fact ~S; expected (fact \"<name>\")" form))
     (make-fact-ref name)))
 
+(defun keyword-set-p (list)
+  "True when LIST is a list of distinct keywords."
+  (and (listp list) (every #'keywordp list)
+       (= (length list) (length (remove-duplicates list)))))
+
+(defun dimension-entries-p (entries)
+  "True when ENTRIES is a list of (:dimension :value ...) entries with distinct dimensions, each
+with at least one value and no value twice."
+  (and (listp entries)
+       (every (lambda (entry) (and (consp entry) (rest entry) (keyword-set-p entry))) entries)
+       (= (length entries) (length (remove-duplicates entries :key #'first)))))
+
+(defun parse-rule (path form)
+  (let ((id (second form)))
+    (unless (and (stringp id) (id-segment-p id))
+      (source-fail path "rule needs an id string, got ~S" id))
+    (multiple-value-bind (options body)
+        (split-options path (cddr form) '(:action :when :verdict :overrides))
+      (let ((action (getf options :action))
+            (conditions (getf options :when))
+            (verdict (getf options :verdict))
+            (overrides (getf options :overrides)))
+        (unless (keywordp action)
+          (source-fail path "rule ~S needs :action <keyword>" id))
+        (unless (member verdict *verdicts*)
+          (source-fail path "rule ~S needs :verdict, one of ~{~S~^, ~}" id *verdicts*))
+        (unless (dimension-entries-p conditions)
+          (source-fail path "rule ~S: :when needs a list of (:dimension :value ...) entries, each ~
+dimension once" id))
+        (unless (and (listp overrides)
+                     (every (lambda (target) (and (stringp target) (id-segment-p target))) overrides)
+                     (= (length overrides) (length (remove-duplicates overrides :test #'string=))))
+          (source-fail path "rule ~S: :overrides needs a list of distinct rule ids" id))
+        (let ((parts (mapcar (lambda (item)
+                               (let ((part (parse-inline path item)))
+                                 (when (rule-p part)
+                                   (source-fail path "rule ~S is inside a rule" (rule-id part)))
+                                 (or part (source-fail path "rule ~S: unexpected body item ~S" id item))))
+                             body)))
+          (unless parts
+            (source-fail path "rule ~S has no text" id))
+          (make-rule id action conditions verdict overrides parts))))))
+
 (defun parse-inline (path item)
   (cond ((stringp item) item)
         ((operator-name-p item "REF") (parse-ref path item))
         ((operator-name-p item "FACT") (parse-fact-ref path item))
+        ((operator-name-p item "RULE") (parse-rule path item))
         (t nil)))
 
 (defun parse-body (path items)
@@ -147,16 +191,51 @@ that section in Markdown, so it is rejected instead of being moved."
         (source-fail path "fact ~S is defined twice" (first entry)))
       (push (first entry) names))))
 
+(defun phrase-p (value)
+  (and (stringp value) (notevery (lambda (char) (member char '(#\Space #\Tab #\Newline #\Return))) value)))
+
 (defun parse-project (path form)
   (multiple-value-bind (options body)
-      (split-options path (rest form) '(:description-budget :facts))
+      (split-options path (rest form) '(:description-budget :facts :actions :exhaustive :dimensions
+                                        :require :forbid))
     (when body
       (source-fail path "project takes only options, got ~S" body))
-    (let ((budget (getf options :description-budget)))
-      (unless (typep budget '(or null (integer 0)))
+    (destructuring-bind (&key description-budget facts actions exhaustive dimensions
+                           ((:require required)) ((:forbid forbidden)))
+        options
+      (unless (typep description-budget '(or null (integer 0)))
         (source-fail path ":description-budget needs a non-negative integer"))
-      (make-project :description-budget budget
-                    :facts (parse-facts path (getf options :facts))
+      (unless (keyword-set-p actions)
+        (source-fail path ":actions needs a list of distinct keywords"))
+      (unless (and (listp exhaustive)
+                   (every (lambda (scope)
+                            (or (and (keywordp scope) (member scope actions))
+                                (and (consp scope) (member (first scope) actions)
+                                     (dimension-entries-p (rest scope)))))
+                          exhaustive))
+        (source-fail path ":exhaustive names actions that :actions does not declare, each as :action ~
+or (:action (:dimension :value ...) ...)"))
+      (unless (dimension-entries-p dimensions)
+        (source-fail path ":dimensions needs a list of (:dimension :value ...) entries with distinct ~
+names and values"))
+      (unless (and (listp required)
+                   (every (lambda (entry)
+                            (and (consp entry) (assoc (first entry) *kinds*)
+                                 (= (length entry) 3)
+                                 (stringp (second entry)) (valid-id-p (first entry) (second entry))
+                                 (phrase-p (third entry))))
+                          required))
+        (source-fail path ":require needs a list of (<kind> \"<id>\" \"<phrase>\") entries whose ~
+phrase is not blank"))
+      (unless (and (listp forbidden) (every #'phrase-p forbidden))
+        (source-fail path ":forbid needs a list of strings that are not blank"))
+      (make-project :description-budget description-budget
+                    :facts (parse-facts path facts)
+                    :actions actions
+                    :exhaustive (mapcar #'uiop:ensure-list exhaustive)
+                    :dimensions dimensions
+                    :required-phrases required
+                    :forbidden-phrases forbidden
                     :source-path path))))
 
 (defun parse-form (form &optional path)

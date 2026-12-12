@@ -1,0 +1,230 @@
+(in-package #:prompt-generator/test)
+
+(defparameter *vocabulary*
+  "(project :actions (:push) :dimensions ((:owner :own :other) (:branch :default :topic)))")
+
+(defun rule-problems (&rest rules)
+  "Validation messages for an instructions document holding RULES, under *VOCABULARY*."
+  (validate (list (source (format nil "(instructions \"C\" ~{~A~^ \" \" ~})" rules)))
+            (source *vocabulary*)))
+
+(defun push-rule (id verdict &optional (conditions "()") (overrides "()"))
+  (format nil "(rule ~S :action :push :when ~A :verdict ~S :overrides ~A \"Text.\")"
+          id conditions verdict overrides))
+
+(describe "rule"
+  (it "renders its text in place"
+    (expect (render "(instructions \"C\" \"Then \" (rule \"r\" :action :push :verdict :allow \"push freely\") \".\")")
+            :to-equal (format nil "Then push freely.~%")))
+
+  (it "checks the refs and facts inside its text"
+    (expect (rule-problems "(rule \"r\" :action :push :verdict :allow (ref :skill \"gone\" \"T\") (fact \"f\"))")
+            :to-satisfy (lambda (messages)
+                          (and (funcall (mentions "ref to missing skill \"gone\"") messages)
+                               (funcall (mentions "fact \"f\" is not defined") messages)))))
+
+  (it-each (("(rule \"r\" :verdict :allow \"t\")" "needs :action")
+            ("(rule \"r\" :action :push \"t\")" "needs :verdict")
+            ("(rule \"r\" :action :push :verdict :maybe \"t\")" "needs :verdict")
+            ("(rule \"r\" :action :push :verdict :allow)" "has no text")
+            ("(rule \"r s\" :action :push :verdict :allow \"t\")" "needs an id")
+            ("(rule \"r\" :action :push :verdict :allow :when (:owner :own) \"t\")" ":when needs")
+            ("(rule \"r\" :action :push :verdict :allow :when ((:owner :own) (:owner :other)) \"t\")" ":when needs")
+            ("(rule \"r\" :action :push :verdict :allow :when ((:owner)) \"t\")" ":when needs")
+            ("(rule \"r\" :action :push :verdict :allow :overrides \"q\" \"t\")" ":overrides needs")
+            ("(rule \"r\" :action :push :verdict :allow :overrides (\"q\" \"q\") \"t\")" ":overrides needs")
+            ("(rule \"r\" :action :push :verdict :allow (rule \"q\" :action :push :verdict :ask \"t\"))" "inside a rule")
+            ("(rule \"r\" :action :push :verdict :allow :size 1 \"t\")" "unknown option :SIZE"))
+      "rejects the malformed rule ~A"
+      (rule fragment)
+    (let ((condition (source-condition (format nil "(instructions \"C\" ~A)" rule))))
+      (expect condition :not :to-be nil)
+      (expect (search fragment (source-error-message condition)) :not :to-be nil)))
+
+  (it-each (("(project :actions push)" ":actions needs")
+            ("(project :actions (:push :push))" ":actions needs")
+            ("(project :dimensions (:owner :own))" ":dimensions needs")
+            ("(project :dimensions ((:owner :own) (:owner :other)))" ":dimensions needs"))
+      "rejects the vocabulary ~A"
+      (text fragment)
+    (let ((condition (source-condition text)))
+      (expect condition :not :to-be nil)
+      (expect (search fragment (source-error-message condition)) :not :to-be nil)))
+
+  (it-each (("(rule \"r\" :action :merge :verdict :allow \"t\")" "unknown action :MERGE")
+            ("(rule \"r\" :action :push :when ((:repo :own)) :verdict :allow \"t\")" "unknown dimension :REPO")
+            ("(rule \"r\" :action :push :when ((:owner :mine)) :verdict :allow \"t\")" ":MINE, which is not a value of :OWNER"))
+      "rejects vocabulary the project does not declare in ~A"
+      (rule fragment)
+    (expect (rule-problems rule) :to-satisfy (mentions fragment)))
+
+  (it "rejects an action no rule uses"
+    (expect (validate (list (source "(instructions \"C\" \"Body.\")")) (source *vocabulary*))
+            :to-satisfy (mentions "action :PUSH is not used by any rule")))
+
+  (it "rejects two rules with the same id"
+    (expect (rule-problems (push-rule "r" :allow) (push-rule "r" :allow))
+            :to-satisfy (mentions "rule \"r\" is defined twice")))
+
+  (it-each (("(\"gone\")" "overrides missing rule \"gone\"")
+            ("(\"b\")" "overrides rule \"b\", but the two never apply together"))
+      "rejects :overrides ~A"
+      (overrides fragment)
+    (expect (rule-problems (push-rule "a" :ask "((:owner :own))" overrides)
+                           (push-rule "b" :allow "((:owner :other))"))
+            :to-satisfy (mentions fragment)))
+
+  (it "rejects :overrides on a rule for another action"
+    (expect (validate (list (source (format nil "(instructions \"C\" ~A ~A)"
+                                            (push-rule "a" :ask "()" "(\"b\")")
+                                            "(rule \"b\" :action :merge :verdict :allow \"t\")")))
+                      (source "(project :actions (:push :merge))"))
+            :to-satisfy (mentions "overrides rule \"b\", which is about :MERGE")))
+
+  (it "rejects a cycle of overrides"
+    (expect (rule-problems (push-rule "a" :ask "()" "(\"b\")")
+                           (push-rule "b" :allow "()" "(\"c\")")
+                           (push-rule "c" :ask "()" "(\"a\")"))
+            :to-satisfy (mentions "overrides form a cycle: \"a\", \"b\", \"c\"")))
+
+  (it "rejects two rules that give different verdicts in one situation"
+    (expect (rule-problems (push-rule "own-push" :allow "((:owner :own))")
+                           (push-rule "default-push" :ask "((:branch :default))"))
+            :to-equal
+            '("rules \"own-push\" (allow) and \"default-push\" (ask) disagree on :PUSH when owner=own, branch=default; give the one that should win :overrides")))
+
+  (it-each (("disjoint conditions" "((:owner :own))" "((:owner :other))" "()")
+            ("the same verdict" "()" "((:branch :topic))" "()")
+            ("an override" "()" "((:branch :default))" "(\"general\")"))
+      "accepts overlapping rules with ~A"
+      (label general specific overrides)
+    (declare (ignore label))
+    (expect (rule-problems (push-rule "general" :allow general)
+                           (push-rule "specific" (if (string= specific "((:branch :topic))") :allow :ask)
+                                      specific overrides))
+            :to-equal '()))
+
+  (it "reports a conflict that an override reaches only through a rule that does not apply"
+    ;; c overrides b and b overrides a, but where b does not apply, c meets a directly.
+    (expect (rule-problems (push-rule "a" :allow)
+                           (push-rule "b" :ask "((:owner :own))" "(\"a\")")
+                           (push-rule "c" :forbid "((:branch :default))" "(\"b\")"))
+            :to-satisfy (mentions "\"a\" (allow) and \"c\" (forbid) disagree on :PUSH when owner=other, branch=default")))
+
+  (it-property "reports exactly the overlapping pairs with different verdicts"
+      ((rules (gen-list (gen-tuple (gen-member '("()" "((:owner :own))" "((:owner :other))"
+                                                 "((:branch :default))" "((:owner :own) (:branch :topic))"
+                                                 "((:owner :own :other) (:branch :topic))"))
+                                   (gen-member '(:allow :ask :forbid)))
+                        :min-length 1 :max-length 5)))
+    ;; The reference model intersects each pair's allowed values per dimension instead of
+    ;; enumerating situations.
+    (let* ((allowed (lambda (conditions dimension values)
+                      (let ((entry (assoc dimension (read-from-string conditions))))
+                        (if entry (rest entry) values))))
+           (overlap (lambda (a b)
+                      (every (lambda (dimension)
+                               (let ((values (rest (assoc dimension '((:owner :own :other)
+                                                                      (:branch :default :topic))))))
+                                 (intersection (funcall allowed a dimension values)
+                                               (funcall allowed b dimension values))))
+                             '(:owner :branch))))
+           (expected (loop for ((a-when a-verdict) . rest) on rules
+                           for i from 0
+                           append (loop for (b-when b-verdict) in rest
+                                        for j from (1+ i)
+                                        when (and (not (eq a-verdict b-verdict))
+                                                  (funcall overlap a-when b-when))
+                                          collect (format nil "rules \"r~D\" (~(~A~)) and \"r~D\" (~(~A~))"
+                                                          i a-verdict j b-verdict))))
+           (actual (apply #'rule-problems
+                          (loop for (conditions verdict) in rules
+                                for index from 0
+                                collect (push-rule (format nil "r~D" index) verdict conditions)))))
+      (expect (length actual) :to-be (length expected))
+      (expect (every (lambda (pair) (funcall (mentions pair) actual)) expected) :to-be t))))
+
+(describe ":exhaustive"
+  (it "reports each situation where an exhaustive action has no verdict"
+    (expect (validate (list (source (format nil "(instructions \"C\" ~A)"
+                                            (push-rule "own" :allow "((:owner :own))"))))
+                      (source "(project :actions (:push) :exhaustive (:push)
+                                 :dimensions ((:owner :own :other) (:branch :default :topic)))"))
+            :to-equal '(":PUSH has no rule when owner=other")))
+
+  (it "accepts an exhaustive action that every situation reaches"
+    (expect (validate (list (source (format nil "(instructions \"C\" ~A \" \" ~A)"
+                                            (push-rule "own" :allow "((:owner :own))")
+                                            (push-rule "other" :ask "((:owner :other))"))))
+                      (source "(project :actions (:push) :exhaustive (:push)
+                                 :dimensions ((:owner :own :other) (:branch :default :topic)))"))
+            :to-equal '()))
+
+  (it "rejects an exhaustive action that is not declared"
+    (let ((condition (source-condition "(project :actions (:push) :exhaustive (:merge))")))
+      (expect condition :not :to-be nil)
+      (expect (search ":exhaustive names" (source-error-message condition)) :not :to-be nil))))
+
+(defparameter *phrase-documents*
+  '("(skill \"s\" :description \"d\" \"Check the  invariants
+with TLC.\")"
+    "(agent \"a\" :description \"d\" \"Body.\")"))
+
+(defun phrase-problems (project)
+  (validate (mapcar #'source *phrase-documents*) (source project)))
+
+(describe "phrases"
+  (it "accepts a required phrase ignoring case and the width of whitespace"
+    (expect (phrase-problems "(project :require ((:skill \"s\" \"check the invariants with tlc\")))")
+            :to-equal '()))
+
+  (it-each (("(project :require ((:skill \"s\" \"with TLA+\")))"
+             "skills/s/SKILL.md does not contain the required phrase \"with TLA+\"")
+            ("(project :require ((:skill \"gone\" \"x\")))" "requires a phrase in missing skill \"gone\"")
+            ("(project :forbid (\"BODY\"))" "agents/a.md contains the forbidden phrase \"BODY\""))
+      "reports ~A"
+      (project fragment)
+    (expect (phrase-problems project) :to-satisfy (mentions fragment)))
+
+  (it-each (("(project :require ((:skill \"s\")))" ":require needs")
+            ("(project :require ((:page \"s\" \"x\")))" ":require needs")
+            ("(project :forbid \"x\")" ":forbid needs")
+            ("(project :forbid (\"\"))" ":forbid needs")
+            ("(project :forbid (\"  \"))" ":forbid needs")
+            ("(project :require ((:skill \"s\" \" \")))" ":require needs"))
+      "rejects the malformed ~A"
+      (project fragment)
+    (let ((condition (source-condition project)))
+      (expect condition :not :to-be nil)
+      (expect (search fragment (source-error-message condition)) :not :to-be nil))))
+
+(describe ":exhaustive with a scope"
+  (it "requires a rule only in the situations the scope admits"
+    (let ((documents (list (source (format nil "(instructions \"C\" ~A)"
+                                           (push-rule "other-default" :ask
+                                                      "((:owner :other) (:branch :default))"))))))
+      (expect (validate documents
+                        (source "(project :actions (:push) :exhaustive ((:push (:owner :other)))
+                                   :dimensions ((:owner :own :other) (:branch :default :topic)))"))
+              :to-equal '(":PUSH has no rule when owner=other, branch=topic"))
+      (expect (validate documents
+                        (source "(project :actions (:push) :exhaustive ((:push (:owner :other) (:branch :default)))
+                                   :dimensions ((:owner :own :other) (:branch :default :topic)))"))
+              :to-equal '()))))
+
+(describe ":exhaustive vocabulary"
+  (it-each (("((:push (:owner :othr)))" ":exhaustive scope for :PUSH names :OTHR, which is not a value of :OWNER")
+            ("((:push (:repo :x)))" ":exhaustive scope for :PUSH names unknown dimension :REPO"))
+      "rejects the scope ~A"
+      (scope fragment)
+    (expect (validate (list (source (format nil "(instructions \"C\" ~A)"
+                                            (push-rule "own" :allow "((:owner :own))"))))
+                      (source (format nil "(project :actions (:push) :exhaustive ~A
+                                            :dimensions ((:owner :own :other)))" scope)))
+            :to-satisfy (mentions fragment)))
+
+  (it "reports an exhaustive action with no rule and no dimensions without naming a situation"
+    (expect (validate (list (source (format nil "(instructions \"C\" ~A)"
+                                            (push-rule "own" :allow))))
+                      (source "(project :actions (:push :release) :exhaustive (:release))"))
+            :to-equal '("action :RELEASE is not used by any rule" ":RELEASE has no rule"))))

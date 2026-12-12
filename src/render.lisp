@@ -69,7 +69,8 @@ renders as a visible placeholder, which validation reports."
       (etypecase part
         (string (write-string part out))
         (ref (format out "\"~A\"" (ref-title part)))
-        (fact-ref (write-string (render-fact (fact-ref-name part)) out))))))
+        (fact-ref (write-string (render-fact (fact-ref-name part)) out))
+        (rule (write-string (render-parts (rule-body part)) out))))))
 
 (defun json-string (string stream)
   (write-char #\" stream)

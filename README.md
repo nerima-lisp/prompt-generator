@@ -8,7 +8,9 @@
 slash commands, subagents, and output styles) from sources written as Lisp data. Before it
 writes anything, it checks that every cross-reference names an existing section, that each
 document carries the frontmatter its loader needs, that values shared with configuration are
-defined once, and that size budgets hold. It targets SBCL and has no runtime dependencies.
+defined once, and that size budgets hold. Permissions marked as rules are checked for
+contradictions across documents: two rules that give different verdicts in the same situation
+stop the build. It targets SBCL and has no runtime dependencies.
 
 Full documentation is published at <https://nerima-lisp.github.io/prompt-generator/>.
 The source for that site lives in [docs/src/](docs/src/).

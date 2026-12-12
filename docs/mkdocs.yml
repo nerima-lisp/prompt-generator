@@ -46,6 +46,7 @@ nav:
   - Guide:
       - Source format: guide/source-format.md
       - Facts: guide/facts.md
+      - Rules: guide/rules.md
       - Workflow: guide/workflow.md
   - Reference:
       - Command line: reference/cli.md
