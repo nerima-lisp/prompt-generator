@@ -135,7 +135,7 @@ cannot hold together, and kinds that :exhaustive-kinds leaves uncovered."
                                   (null (constraint-ids constraint))))
                            constraints)
              collect (format nil "~@[~A: ~]:exhaustive-kinds lists ~(~S~), but no constraint covers ~
-every ~(~A~)" (source-location prefix project) kind kind)))))
+every ~(~A~)" (source-location prefix (project-exhaustive-kinds project)) kind kind)))))
 
 (defun path-value (entries path)
   "The value at PATH in the frontmatter ENTRIES, and whether it is present."
@@ -230,7 +230,7 @@ every ~(~A~)" (source-location prefix project) kind kind)))))
     (loop for kind in (remove-duplicates (mapcar #'document-kind documents))
           unless (member kind (project-exhaustive-kinds project))
             collect (format nil "~@[~A: ~]~(~A~) documents exist, but :exhaustive-kinds leaves ~
-~(~S~) out" (project-source-path project) kind kind))))
+~(~S~) out" (source-location (project-source-path project) (project-exhaustive-kinds project)) kind kind))))
 
 (defun structure-errors (documents project)
   (when project

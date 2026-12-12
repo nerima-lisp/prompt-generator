@@ -41,10 +41,11 @@
 (defun scope-errors (project)
   "Messages for :exhaustive scopes that name undeclared dimensions or values, which would
 otherwise admit no situation and silently require nothing."
-  (loop for (action . conditions) in (project-exhaustive project)
+  (loop for scope in (project-exhaustive project)
+        for (action . conditions) = scope
         append (mapcar (lambda (message)
                          (format nil "~@[~A: ~]:exhaustive scope for ~S ~A"
-                                 (project-source-path project) action message))
+                                 (source-location (project-source-path project) scope) action message))
                        (condition-errors conditions project))))
 
 (defun rules-overlap-p (a b)

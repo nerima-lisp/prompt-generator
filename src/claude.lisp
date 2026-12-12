@@ -287,7 +287,7 @@ Claude Code target writes DOCUMENT, plain text that Claude Code would replace."
   (let ((kind (document-kind document))
         (names (argument-names document)))
     (loop for part in (document-parts document)
-          append (typecase part
+          append (located-messages (typecase part
                    (string
                     (when claude-code-p
                       (append (when (member kind *substituting-kinds*)
@@ -312,4 +312,4 @@ command, not in a ~(~A~)" form kind)))
                             ((and (eq form :argument) (stringp value)
                                   (not (member value names :test #'string=)))
                              (list (format nil "argument ~S is not declared in the arguments field"
-                                           value))))))))))
+                                           value))))))) part))))

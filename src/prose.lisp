@@ -273,7 +273,7 @@ writes bare, in its plain text."
                          when (> count limit)
                            collect (format nil "~@[~A: ~]~A has a sentence of ~D words, over ~
 :max-sentence-words ~D: \"~{~A~^ ~}~:[~; ...~]\""
-                                           (source-location (document-source-path document) (sentence-origin document sentence))
+                                           (source-location (document-source-path document) sentence)
                                            (document-label document) count limit
                                            (subseq (uiop:split-string sentence :separator " ")
                                                    0 (min count 12))
@@ -324,7 +324,7 @@ least :unique-sentence-words words, whose sets of word trigrams A and B have
                               (>= (* 100 common) (* percent union)))
                       do (push (format nil "~@[~A: ~]~A has a sentence ~D% similar to one in ~A, ~
 over :similar-sentence-percent ~D: ~S and ~S; keep it in one document and refer to it from the other"
-                                       (source-location (document-source-path other) (sentence-origin other other-sentence)) (document-label other)
+                                       (source-location (document-source-path other) other-sentence) (document-label other)
                                        (floor (* 100 common) union) (document-label document)
                                        percent other-sentence sentence)
                                errors)))))))))

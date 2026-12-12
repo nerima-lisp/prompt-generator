@@ -110,3 +110,52 @@
          (problem (find-if (lambda (message) (search "repeats a sentence" message))
                            (validate (list first second) project))))
     (expect problem :to-equal "agents/b.lisp:3: agent \"b\" repeats a sentence of agent \"a\": \"a shared sentence.\"; keep it in one document and refer to it from the other"))))
+
+(describe "reviewed source locations"
+  (it "locates split sentences"
+    (let* ((project (location-source "(project :max-sentence-words 2)" "project.lisp"))
+           (document (location-source (format nil "(agent \"a\" :description \"A.\"~%~%\"See e.g. *one two three*. Next four five.\")") "agents/a.lisp"))
+           (messages (remove-if-not (lambda (s) (search "has a sentence of" s)) (validate (list document) project))))
+      (expect (length messages) :to-equal 2)
+      (dolist (message messages) (expect (subseq message 0 16) :to-equal "agents/a.lisp:3:"))))
+  (it "locates a preamble error"
+    (let* ((document (location-source (format nil "~%~%(agent \"a\" :description \"A.\" \"# Bad\")") "agents/a.lisp"))
+           (message (find-if (lambda (s) (search "would render as" s)) (validate (list document)))))
+      (expect (subseq message 0 16) :to-equal "agents/a.lisp:3:")))
+  (it "locates a substitution"
+    (let* ((document (location-source (format nil "(agent \"a\" :description \"A.\"~%~%(argument))") "agents/a.lisp"))
+           (message (find-if (lambda (s) (search "replaced only in" s)) (validate (list document)))))
+      (expect (subseq message 0 16) :to-equal "agents/a.lisp:3:")))
+  (it "locates a shell substitution"
+    (let* ((document (location-source (format nil "(skill \"s\" :description \"S.\" \"Run\"~%~%(shell \"ls\"))") "skills/s/SKILL.lisp"))
+           (message (find-if (lambda (s) (search "follows other text" s)) (validate (list document)))))
+      (expect (subseq message 0 22) :to-equal "skills/s/SKILL.lisp:3:")))
+  (it "locates a missing required phrase"
+    (let* ((project (location-source (format nil "(project :require (~%~%(:agent \"a\" \"missing\")))") "project.lisp"))
+           (document (location-source "(agent \"a\" :description \"A.\")" "agents/a.lisp"))
+           (message (find-if (lambda (s) (search "required phrase" s)) (validate (list document) project))))
+      (expect (subseq message 0 15) :to-equal "project.lisp:3:")))
+  (it "locates an invalid exhaustive scope"
+    (let* ((project (location-source (format nil "(project :actions (:push) :dimensions ((:owner :own)) :exhaustive (~%~%(:push (:owner :other))))") "project.lisp"))
+           (message (find-if (lambda (s) (search "is not a value" s)) (validate nil project))))
+      (expect (subseq message 0 15) :to-equal "project.lisp:3:")))
+  (it "locates an uncovered exhaustive kind"
+    (let* ((project (location-source (format nil "(project :exhaustive-kinds~%~%(:agent))") "project.lisp"))
+           (message (find-if (lambda (s) (search "no constraint covers" s)) (validate nil project))))
+      (expect (subseq message 0 15) :to-equal "project.lisp:3:")))
+  (it "locates a blank required phrase"
+    (let ((message (location-error (format nil "(project :require ((:agent \"a\"~%~%\" \")))") "project.lisp")))
+      (expect (subseq message 0 15) :to-equal "project.lisp:3:")))
+  (it "locates a malformed exhaustive entry"
+    (let ((message (location-error (format nil "(project :actions (:push) :exhaustive (~%~%(:push 42)))") "project.lisp")))
+      (expect (subseq message 0 15) :to-equal "project.lisp:3:")))
+  (it "retains positions in another thread"
+    (let* ((document (location-source (format nil "(agent \"a\" :description \"A.\"~%~%~%~%(fact \"missing\"))") "agents/a.lisp"))
+           (messages (sb-thread:join-thread (sb-thread:make-thread (lambda () (validate (list document))))))
+           (message (find-if (lambda (s) (search "is not defined" s)) messages)))
+      (expect (subseq message 0 16) :to-equal "agents/a.lisp:5:")))
+  (it "locates a Claude reference at the document"
+    (let* ((document (location-source (format nil "~%~%(agent \"a\" :description \"A.\" :claude-code ((\"skills\" (\"missing\"))))") "agents/a.lisp"))
+           (message (find-if (lambda (s) (search "names missing skill" s)) (validate (list document)))))
+      (expect (subseq message 0 16) :to-equal "agents/a.lisp:3:")))
+)
