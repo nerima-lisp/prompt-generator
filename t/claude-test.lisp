@@ -1,0 +1,88 @@
+(in-package #:prompt-generator/test)
+
+(defun frontmatter-of (text)
+  "The frontmatter block of the document in TEXT, without the --- lines."
+  (let* ((rendered (render text))
+         (end (search (format nil "~%---~%") rendered :start2 4)))
+    (subseq rendered 4 (1+ end))))
+
+(defun rejects (text fragment)
+  (let ((condition (source-condition text)))
+    (expect condition :not :to-be nil)
+    (expect (search fragment (source-error-message condition)) :not :to-be nil)))
+
+(describe "Claude Code frontmatter"
+  (it-each (("(skill \"s\" :description \"d\" :frontmatter ((\"allowed-tools\" (\"Read\" \"Bash(git *)\")) (\"effort\" \"high\") (\"context\" \"fork\") (\"agent\" \"Explore\") (\"background\" :false) (\"compatibility\" \"Nix\")))")
+            ("(command \"c\" :argument-hint \"[x]\" :description \"d\" :frontmatter ((\"arguments\" (\"issue\" \"branch\")) (\"disable-model-invocation\" :true) (\"shell\" \"bash\")))")
+            ("(agent \"a\" :description \"d\" :frontmatter ((\"tools\" \"Read, Grep\") (\"model\" \"claude-opus-5-5\") (\"maxTurns\" 5) (\"autoCompactWindow\" 100000) (\"permissionMode\" \"plan\") (\"memory\" \"project\") (\"omitClaudeMd\" :true) (\"isolation\" \"worktree\") (\"color\" \"cyan\") (\"experimental\" ((\"cacheTtl\" \"1h\")))))")
+            ("(agent \"a\" :description \"d\" :frontmatter ((\"mcpServers\" ((\"slack\" ((\"command\" \"slack-mcp\")))))))")
+            ("(output-style \"o\" :description \"d\" :frontmatter ((\"keep-coding-instructions\" :true)))")
+            ("(rule-file \"api\" :frontmatter ((\"paths\" (\"src/api/**/*.ts\"))) \"Use the API rules.\")"))
+      "accepts the documented fields in ~A"
+      (text)
+    (expect (source-condition text) :to-be nil))
+
+  (it-each (("(skill \"s\" :description \"d\" :frontmatter ((\"tool\" \"Read\")))" "\"tool\" is not one of the skill fields")
+            ("(command \"c\" :argument-hint \"[x]\" :description \"d\" :frontmatter ((\"paths\" \"*.md\")))" "\"paths\" is not one of the command fields")
+            ("(agent \"a\" :description \"d\" :frontmatter ((\"omitClaudeMD\" :true)))" "\"omitClaudeMD\" is not one of the agent fields")
+            ("(agent \"a\" :description \"d\" :frontmatter ((\"allowed-tools\" \"Read\")))" "\"allowed-tools\" is not one of the agent fields")
+            ("(output-style \"o\" :description \"d\" :frontmatter ((\"force-for-plugin\" :true)))" "is not one of the output-style fields")
+            ("(rule-file \"r\" :frontmatter ((\"description\" \"x\")))" "is not one of the rule-file fields")
+            ("(skill \"s\" :description \"d\" :frontmatter ((\"effort\" \"extreme\")))" "\"effort\" needs one of")
+            ("(skill \"s\" :description \"d\" :frontmatter ((\"user-invocable\" \"false\")))" "needs :true or :false")
+            ("(skill \"s\" :description \"d\" :frontmatter ((\"model\" \"gpt-5\")))" "\"model\" needs one of")
+            ("(agent \"a\" :description \"d\" :frontmatter ((\"maxTurns\" 0)))" "needs an integer of at least 1")
+            ("(agent \"a\" :description \"d\" :frontmatter ((\"autoCompactWindow\" 99999)))" "at least 100000")
+            ("(agent \"a\" :description \"d\" :frontmatter ((\"experimental\" ((\"ttl\" \"1h\")))))" "has field \"ttl\"")
+            ("(skill \"s\" :description \"d\" :frontmatter ((\"metadata\" \"1.0\")))" "\"metadata\" needs a list of")
+            ("(skill \"s\" :description \"d\" :frontmatter ((\"agent\" \"Explore\")))" "\"agent\" applies only with context fork")
+            ("(skill \"s\" :description \"d\" :frontmatter ((\"arguments\" \"issue 2nd\")))" "argument name \"2nd\"")
+            ("(agent \"a\" :name \"x:y\" :description \"d\")" "reserves for plugin agents")
+            ("(agent \"a\" :name \"-x\" :description \"d\")" "starts with \"-\""))
+      "rejects ~A"
+      (text fragment)
+    (rejects text fragment))
+
+  (it "rejects a description that the skill listing would cut"
+    (rejects (format nil "(skill \"s\" :description ~S :frontmatter ((\"when_to_use\" ~S)))"
+                     (make-string 1000 :initial-element #\a) (make-string 537 :initial-element #\b))
+             "description and when_to_use have 1537 characters"))
+
+  (it "renders lists and lists of maps as YAML block sequences"
+    (expect (frontmatter-of "(agent \"a\" :description \"d\" :frontmatter ((\"tools\" (\"Read\" \"Grep\")) (\"hooks\" ((\"PreToolUse\" (((\"matcher\" \"Bash\") (\"hooks\" (((\"type\" \"command\") (\"command\" \"./check.sh\")))))))))))")
+            :to-equal (format nil "name: a~%description: d~%tools:~%  - Read~%  - Grep~%hooks:~%  PreToolUse:~%    - matcher: Bash~%      hooks:~%        - type: command~%          command: \"./check.sh\"~%")))
+
+  (it "writes a rule file with only its paths, or with no frontmatter"
+    (expect (render "(rule-file \"api\" :frontmatter ((\"paths\" \"src/**\")) \"Body.\")")
+            :to-equal (format nil "---~%paths: src/**~%---~%~%Body.~%"))
+    (expect (render "(rule-file \"all\" \"Body.\")") :to-equal (format nil "Body.~%"))
+    (expect (document-output-path (source "(rule-file \"all\" \"Body.\")")) :to-equal "rules/all.md")))
+
+(describe "Claude Code references in frontmatter"
+  (it "accepts an agent field naming a project agent and skills naming project skills"
+    (expect (problems "(skill \"s\" :description \"d\" :frontmatter ((\"context\" \"fork\") (\"agent\" \"Reviewer\")))"
+                      "(agent \"r\" :name \"Reviewer\" :description \"d\" :frontmatter ((\"skills\" (\"s\"))))")
+            :to-equal '()))
+
+  (it-each (("(skill \"s\" :description \"d\" :frontmatter ((\"context\" \"fork\") (\"agent\" \"Nobody\")))"
+             "names \"Nobody\", which is neither a project agent")
+            ("(agent \"a\" :description \"d\" :frontmatter ((\"skills\" \"gone\")))"
+             "names missing skill \"gone\""))
+      "rejects ~A"
+      (text fragment)
+    (expect (problems text) :to-satisfy (mentions fragment)))
+
+  (it "rejects preloading a skill that disables model invocation"
+    (expect (problems "(skill \"manual\" :description \"d\" :frontmatter ((\"disable-model-invocation\" :true)))"
+                      "(agent \"a\" :description \"d\" :frontmatter ((\"skills\" (\"manual\"))))")
+            :to-satisfy (mentions "keeps it from being preloaded"))))
+
+(describe "Claude Code files guide"
+  (it "lists every field the reader accepts"
+    (let ((guide (uiop:read-file-string
+                  (asdf:system-relative-pathname "prompt-generator" "docs/src/guide/claude-code.md"))))
+      (expect (loop for (kind . fields) in prompt-generator::*frontmatter-fields*
+                    append (loop for (key) in fields
+                                 unless (search (format nil "`~A`" key) guide)
+                                   collect key))
+              :to-equal '()))))

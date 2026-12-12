@@ -51,6 +51,8 @@
       };
       # ASDF resolves :build-pathname against the system's :pathname "src".
       executable.programPath = "src/prompt-generator";
+      # The tests check that this guide lists every frontmatter field the reader accepts.
+      sourceInclude = [ ./docs/src/guide/claude-code.md ];
       lispCheckDependencies = ctx: [
         (ctx.cl.lispDerivation {
           pname = "cl-weave";

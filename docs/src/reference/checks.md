@@ -15,6 +15,9 @@ A source that fails one of these stops reading, so it is the only problem report
 | Required options present | `skill "x" is missing the required option :DESCRIPTION` |
 | One-line option strings and section titles, without control characters | `option :DESCRIPTION needs a non-empty one-line string` |
 | Frontmatter keys that are plain, distinct, and not already written | `:frontmatter sets "name", which the document already sets` |
+| Frontmatter fields that Claude Code documents for the kind, with values of their type | `:frontmatter field "omitClaudeMD" is not one of the agent fields Claude Code reads: ...`, `:frontmatter field "effort" needs one of "low", "medium", "high", "xhigh", "max"` |
+| Fields that other fields make ineffective, and descriptions the skill listing would cut | `:frontmatter field "agent" applies only with context fork`, `description and when_to_use have 1600 characters; the skill listing cuts them at 1536` |
+| An agent name Claude Code would skip | `agent name "x:y" contains ":", which Claude Code reserves for plugin agents` |
 | No text after a section at the same level | `text "..." follows a section; move it into a section` |
 | Well-formed lists, code blocks, tables, and links | `table row ... has 1 cells for 2 columns`, `link ... needs an http(s) URL or (<kind> "<id>") as its target` |
 | Blocks that Markdown would join stay apart | `(UL "b") directly follows a list of the same kind, and Markdown would join the two; merge them or put text between them`, `list item ... has an ol that does not start at 1 after text or a list; Markdown reads it as text of the line above` |
@@ -36,6 +39,7 @@ These are collected across all sources and reported together:
 | A reference's skill exists | `reference belongs to missing skill "gone"` |
 | A `ref` names an existing document | `ref to missing skill "x"` |
 | A document link names an existing document | `link to missing skill "x"` |
+| Frontmatter that names a skill or an agent names one that exists and can be used there | `:frontmatter field "skills" names missing skill "gone"`, `:frontmatter field "skills" names "qa", whose disable-model-invocation keeps it from being preloaded` |
 | Text holds no line that Markdown would read as a block | `section "A": line "- item" would render as a list item; write the list with (ul ...)` |
 | A list item has no blank line | `section "A", list item 2 has a blank line, which would end the list` |
 | A table cell is one line | `section "A": table cell "..." is not one line` |

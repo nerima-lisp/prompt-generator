@@ -47,13 +47,26 @@ a hint that is one bracketed word stays plain."
 (defun write-frontmatter-entries (entries stream indent)
   (dolist (entry entries)
     (destructuring-bind (key value) entry
-      (if (consp value)
-          (progn (format stream "~vA~A:~%" indent "" key)
-                 (write-frontmatter-entries value stream (+ indent 2)))
-          (format stream "~vA~A: ~A~%" indent "" key
-                  (if (and (zerop indent) (string= key "argument-hint"))
-                      (argument-hint-scalar value)
-                      (yaml-scalar value)))))))
+      (cond ((map-value-p value)
+             (format stream "~vA~A:~%" indent "" key)
+             (write-frontmatter-entries value stream (+ indent 2)))
+            ((consp value)
+             (format stream "~vA~A:~%" indent "" key)
+             (write-yaml-items value stream (+ indent 2)))
+            (t
+             (format stream "~vA~A: ~A~%" indent "" key
+                     (if (and (zerop indent) (string= key "argument-hint"))
+                         (argument-hint-scalar value)
+                         (yaml-scalar value))))))))
+
+(defun write-yaml-items (items stream indent)
+  "Write ITEMS as a YAML block sequence; a map item starts on the dash line."
+  (dolist (item items)
+    (if (map-value-p item)
+        (let ((text (with-output-to-string (out)
+                      (write-frontmatter-entries item out (+ indent 2)))))
+          (format stream "~vA- ~A" indent "" (subseq text (+ indent 2))))
+        (format stream "~vA- ~A~%" indent "" (yaml-scalar item)))))
 
 (defun render-fact (name)
   "A string fact as written; a list fact as code spans separated by commas. An undefined fact

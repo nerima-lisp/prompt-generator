@@ -6,7 +6,8 @@
     ("REFERENCE" . :reference)
     ("COMMAND" . :command)
     ("AGENT" . :agent)
-    ("OUTPUT-STYLE" . :output-style)))
+    ("OUTPUT-STYLE" . :output-style)
+    ("RULE-FILE" . :rule-file)))
 
 (defun operator-name-p (form name)
   (and (consp form) (symbolp (car form)) (string= (symbol-name (car form)) name)))
@@ -246,38 +247,31 @@ would join the two; merge them or put text between them" item))
     (multiple-value-bind (parts sections) (parse-body path (cddr form))
       (make-section title parts sections))))
 
-(defun frontmatter-key-p (key)
-  (and (stringp key) (plusp (length key)) (alpha-char-p (char key 0))
-       (every (lambda (char) (or (alphanumericp char) (find char "_-"))) key)))
+(defun agent-name-error (name)
+  "Why Claude Code would skip an agent named NAME, or NIL."
+  (cond ((> (length name) 256) "is longer than 256 characters")
+        ((find #\: name) "contains \":\", which Claude Code reserves for plugin agents")
+        ((char= (char name 0) #\-) "starts with \"-\"")))
 
-(defun frontmatter-value-p (value)
-  (or (and (stringp value) (notany #'line-break-or-control-p value))
-      (member value '(:true :false))
-      (integerp value)
-      (frontmatter-entries-p value)))
-
-(defun frontmatter-entries-p (entries)
-  "True when ENTRIES is a proper list of (\"key\" value) entries with distinct, plain keys."
-  (and (consp entries)
-       (every (lambda (entry)
-                (and (consp entry) (frontmatter-key-p (first entry)) (consp (rest entry))
-                     (null (cddr entry)) (frontmatter-value-p (second entry))))
-              entries)
-       (= (length entries)
-          (length (remove-duplicates entries :key #'first :test #'string=)))))
-
-(defun check-option-values (path options)
+(defun check-option-values (path kind options)
   (loop for (key value) on options by #'cddr
         do (ecase key
              ((:description :argument-hint :name :title)
               (unless (one-line-text-p value)
-                (source-fail path "option ~S needs a non-empty one-line string" key)))
+                (source-fail path "option ~S needs a non-empty one-line string" key))
+              (when (eq key :name)
+                (let ((error (agent-name-error value)))
+                  (when error (source-fail path "agent name ~S ~A" value error)))))
              ((:max-bytes :max-lines)
               (unless (typep value '(integer 1))
                 (source-fail path "option ~S needs a positive integer" key)))
              (:frontmatter
-              (unless (frontmatter-entries-p value)
-                (source-fail path ":frontmatter needs a list of (\"key\" value) entries with distinct keys made of letters, digits, - and _, and one-line strings"))))))
+              (unless (map-value-p value)
+                (source-fail path ":frontmatter needs a list of (\"key\" value) entries with distinct ~
+keys made of letters, digits, - and _; a value is a one-line string, :true, :false, an integer, a ~
+list of entries, or a list of those values"))
+              (let ((errors (frontmatter-field-errors kind value)))
+                (when errors (source-fail path "~{~A~^; ~}" errors)))))))
 
 (defun parse-document (path kind form)
   (let ((id (second form)))
@@ -287,7 +281,7 @@ would join the two; merge them or put text between them" item))
       (dolist (key (getf (kind-spec kind) :required))
         (unless (getf options key)
           (source-fail path "~(~A~) ~S is missing the required option ~S" kind id key)))
-      (check-option-values path options)
+      (check-option-values path kind options)
       (multiple-value-bind (preamble sections) (parse-body path body)
         (let* ((document (%make-document :kind kind :id id :options options :preamble preamble
                                          :sections sections :source-path path))
@@ -295,6 +289,8 @@ would join the two; merge them or put text between them" item))
                (repeated (find-if (lambda (key) (> (count key keys :test #'string=) 1)) keys)))
           (when repeated
             (source-fail path ":frontmatter sets ~S, which the document already sets" repeated))
+          (let ((errors (frontmatter-relation-errors document)))
+            (when errors (source-fail path "~{~A~^; ~}" errors)))
           document)))))
 
 (defun fact-value-p (value)

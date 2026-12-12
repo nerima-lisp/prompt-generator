@@ -14,11 +14,6 @@
 (defun line-count (string)
   (count #\Newline string))
 
-(defun find-document (documents kind id)
-  (find-if (lambda (document)
-             (and (eq (document-kind document) kind) (string= (document-id document) id)))
-           documents))
-
 (defun sections-titled (document title)
   (let ((matches '()))
     (walk-sections (lambda (section)
@@ -204,6 +199,7 @@ other lines continue one, which a numbered item interrupts only when it is numbe
          (list (format nil "reference belongs to missing skill ~S" skill)))))
    (ref-errors document documents)
    (link-errors document documents)
+   (claude-reference-errors document documents)
    (fact-errors document)
    (block-errors document)
    (limit-errors document)))

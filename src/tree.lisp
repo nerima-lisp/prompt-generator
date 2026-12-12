@@ -10,7 +10,7 @@ these shapes, such as a skill's scripts, are never written or deleted."
     (flet ((md-p (name) (and (> (length name) 3) (string= ".md" name :start2 (- (length name) 3)))))
       (cond ((equal parts (list *facts-file*)))
             ((and (= (length parts) 2)
-                  (member (first parts) '("instructions" "agents" "output-styles") :test #'string=))
+                  (member (first parts) '("instructions" "agents" "output-styles" "rules") :test #'string=))
              (md-p (second parts)))
             ((and (= (length parts) 3)
                   (member (first parts) '("skills" "commands") :test #'string=))

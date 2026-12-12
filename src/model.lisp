@@ -110,7 +110,8 @@
     (:reference :required () :optional (:title))
     (:command :required (:argument-hint :description) :optional (:frontmatter))
     (:agent :required (:description) :optional (:name :frontmatter))
-    (:output-style :required (:description) :optional (:frontmatter)))
+    (:output-style :required (:description) :optional (:frontmatter))
+    (:rule-file :required () :optional (:frontmatter)))
   "Each document kind with the options it requires and the options it also accepts. Every kind
 also accepts :max-bytes and :max-lines.")
 
@@ -142,7 +143,8 @@ also accepts :max-bytes and :max-lines.")
                   (format nil "skills/~A/references/~A.md" skill name)))
     (:command (format nil "commands/~A/SKILL.md" id))
     (:agent (format nil "agents/~A.md" id))
-    (:output-style (format nil "output-styles/~A.md" id))))
+    (:output-style (format nil "output-styles/~A.md" id))
+    (:rule-file (format nil "rules/~A.md" id))))
 
 (defun document-output-path (document)
   (output-path-for (document-kind document) (document-id document)))
@@ -162,7 +164,13 @@ also accepts :max-bytes and :max-lines.")
       (:agent
        (list* (list "name" (or (document-option document :name) (document-id document)))
               (list "description" description)
-              extras)))))
+              extras))
+      (:rule-file extras))))
+
+(defun find-document (documents kind id)
+  (find-if (lambda (document)
+             (and (eq (document-kind document) kind) (string= (document-id document) id)))
+           documents))
 
 (defun walk-sections (function sections)
   "Call FUNCTION on every section in SECTIONS, parents before children."

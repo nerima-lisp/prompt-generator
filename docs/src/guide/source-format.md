@@ -19,6 +19,7 @@ path, and the source file must sit at that path under the source root with `.lis
 | `(command "ask" ...)` | `commands/ask/SKILL.md` | `:argument-hint`, `:description` | `:frontmatter` |
 | `(agent "review" ...)` | `agents/review.md` | `:description` | `:name`, `:frontmatter` |
 | `(output-style "strict" ...)` | `output-styles/strict.md` | `:description` | `:frontmatter` |
+| `(rule-file "api" ...)` | `rules/api.md` | | `:frontmatter` |
 
 Every kind also accepts `:max-bytes` and `:max-lines`; see [Checks](../reference/checks.md).
 
@@ -33,14 +34,19 @@ The generator writes the frontmatter fields each kind needs, in this order:
 - command: `argument-hint`, `description`
 - agent: `name` (`:name`, or else the id), `description`
 
-`:frontmatter` appends further fields as `("key" value)` entries. A key starts with a letter and
-holds only letters, digits, `-`, and `_`; keys within one list are distinct and cannot repeat a
-field the generator already writes. A value is a one-line string, `:true`, `:false`, an integer,
-or a nested list of entries:
+`:frontmatter` appends further fields as `("key" value)` entries; a rule file has only these.
+Keys within one list are distinct and cannot repeat a field the generator already writes. Each
+key must be a field Claude Code documents for that kind, with a value of the documented type; see
+[Claude Code files](claude-code.md) for the fields and the checks. A value is one of:
+
+- a one-line string, `:true`, `:false`, or an integer;
+- a list of `("key" value)` entries, written as a YAML map;
+- a list of those scalars and maps, written as a YAML list.
 
 ```lisp
 :frontmatter (("model" "claude-sonnet-5-5")
-              ("metadata" (("version" "1.2.0"))))
+              ("tools" ("Read" "Grep"))
+              ("experimental" (("cacheTtl" "1h"))))
 ```
 
 A string is written plain unless YAML 1.1 or 1.2 could read it as something else, in which case
@@ -52,7 +58,8 @@ hints in that form.
 Descriptions, `:argument-hint`, `:name`, `:title`, and section titles are one line: they cannot
 contain a line break, a tab, or another control character.
 
-A reference has no frontmatter; `:title` becomes its level-one heading.
+A reference has no frontmatter; `:title` becomes its level-one heading. A rule file has
+frontmatter only when `:frontmatter` sets `paths`.
 
 ## Body
 
