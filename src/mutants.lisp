@@ -201,7 +201,7 @@ kind to name instead."
              (other (and name
                          (find-if (lambda (document)
                                     (and (eq (document-kind document) (second ref))
-                                         (string/= (document-id document) name)))
+                                         (string-not-equal (document-id document) name)))
                                   documents))))
         (when other
           (values (- end (length name)) (length name) (document-id other)))))))

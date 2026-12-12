@@ -39,6 +39,30 @@
     (loop for (path . text) in sources do (write-file root path text))
     (apply #'run-captured "mutants" (namestring root) arguments)))
 
+(defvar *mutants-reached* (make-hash-table :test #'equal))
+
+(defun generated-mutant-sources (agents forbid)
+  "Sources of AGENTS, each (ref capitalized rule verdict), where agent I may refer to the next agent's
+section and may hold a rule on its own action."
+  (let ((count (length agents)) (actions '(:push :delete :merge)))
+    (append
+     (loop for (ref capitalized rule verdict) in agents
+           for index from 0
+           for next = (mod (1+ index) count)
+           collect (cons (format nil "agents/a~D.lisp" index)
+                         (format nil "(agent \"a~D\" :description \"A.\" (section \"Part~D\" \"Read the files of agent number ~D before you edit them. \"~@[ ~A~]~@[ ~A~]))"
+                                 index index index
+                                 (and ref (format nil "\"~:[See the a~D~;Note. A~D~] agent's \" (ref :agent \"a~D\" \"Part~D\") \" section. \""
+                                                  capitalized next next next))
+                                 (and rule (format nil "(rule \"r~D\" :action ~S :verdict ~S \"Act.\")"
+                                                   index (nth index actions) verdict)))))
+     (list (cons "project.lisp"
+                 (format nil "(project~@[ :actions ~S~] :unique-sentence-words 7 :max-sentence-words 30~:[~; :forbid ((\"smallest diff\" :reason \"Name it.\"))~])"
+                         (loop for (nil nil rule) in agents
+                               for action in actions
+                               when rule collect action)
+                         forbid))))))
+
 (describe "mutants"
   (it "builds mutants of every targeted class and the checks catch all of them"
     (let ((rows (mutant-rows)))
@@ -135,6 +159,32 @@ rule-text-changed 2 0 2~%"))))
                           (first (prompt-generator::read-forms stream nil)))))
       (expect (prompt-generator::insert-paragraph (form before) (list "New."))
               :to-equal (form after))))
+
+  (it-property "changes the sources in every mutant, and validate catches every targeted one"
+      ((agents (gen-list (gen-tuple (gen-member '(nil t)) (gen-member '(nil t)) (gen-member '(nil t))
+                                    (gen-member '(:allow :ask :forbid)))
+                         :min-length 2 :max-length 3))
+       (forbid (gen-member '(nil t))))
+    (let* ((sources (generated-mutant-sources agents forbid))
+           (entries (source-entries sources)))
+      (expect (prompt-generator::mutant-messages entries #'validate) :to-equal '())
+      (multiple-value-bind (documents project) (prompt-generator::parse-sources entries)
+        (prompt-generator::with-project-values (project)
+          (dolist (class (prompt-generator::mutant-classes))
+            (when (funcall (prompt-generator::mutant-class-enabled class) documents project)
+              (dolist (mutant (funcall (prompt-generator::mutant-class-build class) entries documents project 50))
+                (incf (gethash (first mutant) *mutants-reached* 0))
+                (when (and (string= (first mutant) "wrong-ref-name") (search "Note. A" (cdr (assoc (second mutant) sources :test #'string=))))
+                  (incf (gethash "capitalized name" *mutants-reached* 0)))
+                (expect (equal (fourth mutant) entries) :to-be nil))))))
+      (loop for (name targeted nil nil survivors) in (mutant-rows :sources sources)
+            when targeted do (expect (list name survivors) :to-equal (list name '())))))
+
+  (it-each (("renamed-section") ("plain-mention") ("wrong-ref-name") ("contradicting-rule")
+            ("repeated-sentence") ("forbidden-phrase") ("long-sentence") ("capitalized name"))
+      "reaches ~A in the generated sources"
+      (key)
+    (expect (plusp (gethash key *mutants-reached* 0)) :to-be-truthy))
 
   (it "limits each class to --limit mutants"
     (loop for (nil nil enabled count) in (mutant-rows :limit 1)
