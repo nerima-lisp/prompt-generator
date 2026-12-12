@@ -29,6 +29,7 @@ files that coding agents load."
    (:file "validate")
    (:file "prose")
    (:file "tree")
+   (:file "mutants")
    (:file "cli"))
   :build-operation "program-op"
   :build-pathname "prompt-generator"
@@ -62,7 +63,8 @@ files that coding agents load."
    (:file "prose-test")
    (:file "label-set-test")
    (:file "tree-test")
-   (:file "cli-test"))
+   (:file "cli-test")
+   (:file "mutants-test"))
   :perform (test-op (operation system)
              (declare (ignore operation system))
              (unless (uiop:symbol-call "CL-WEAVE" "RUN-ALL"

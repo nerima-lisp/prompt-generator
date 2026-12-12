@@ -2,6 +2,7 @@
 
 ```text
 prompt-generator generate|check [SOURCE [OUTPUT]]
+prompt-generator mutants [SOURCE] [--limit N]
 ```
 
 `SOURCE` defaults to `src` and `OUTPUT` to the current directory.
@@ -41,12 +42,56 @@ agents/b.md: differs from its source; run generate
 agents/c.md: no source generates this file
 ```
 
+## mutants
+
+Shows whether the [checks](checks.md) catch defects in your own sources. It seeds one defect at a
+time into the parsed sources in memory, validates the result, and counts the defect as caught when
+validation reports any problem. It writes no files. The sources must pass validation first;
+otherwise it prints their problems as `generate` does and exits 1.
+
+Each class of defect contributes at most `N` mutants, 50 by default, taken in source order. Each
+class prints one row with its mutant, caught, and survived counts, or `-` when the option it
+needs is not set:
+
+```text
+class mutants caught survived
+renamed-section 35 35 0
+plain-mention 50 49 1
+long-sentence - - -
+negated-sentence 50 1 49
+survived plain-mention in agents/review.lisp: wrote ref "Output" as quoted text
+```
+
+A targeted class seeds a defect that one check exists to catch:
+
+| Class | Defect | Caught by | Enabled when |
+|---|---|---|---|
+| `renamed-section` | A section that a `ref` targets gets " (renamed)" appended to its title | `ref` | always |
+| `plain-mention` | A `ref` with a title becomes the title in quotes | Plain section mentions | always |
+| `wrong-ref-name` | In "the alpha agent's" before a `ref`, the name becomes another document of the ref's kind | Document names before refs | always |
+| `contradicting-rule` | A copy of a rule with another verdict goes into the next document | Rule disagreement | a rule exists |
+| `repeated-sentence` | A sentence of one document goes into the next | `:unique-sentence-words` | the option is set |
+| `forbidden-phrase` | "Do this <phrase>." goes into the first document the phrase does not except | `:forbid` | the option is set |
+| `avoided-alias` | "Use the <alias>." goes into the first document | `:avoid` in `:label-sets` | an alias is declared |
+| `unmarked-shared-label` | A `label` of a label that two sets share becomes plain text | Label sets | such a label is marked |
+| `long-sentence` | A sentence one word over the limit goes into each document | `:max-sentence-words` | the option is set |
+
+An inserted sentence becomes a new paragraph at the end of the document's first section, before
+its subsections, or at the end of the preamble when the document has no section.
+
+The command exits 1 when a mutant of an enabled targeted class survives, and lists each survivor
+after the table. It also exits 1 when an enabled targeted class has no mutants, because then the
+sources never exercise its check. The untargeted classes `negated-sentence` (adds "not" after the
+first "do", "does", "is", or "are"), `dropped-condition` (deletes a clause from "when", "if",
+"unless", or "only" to the next comma), and `rule-text-changed` (replaces a rule's text with "do
+this") show how much meaning the checks do not see, and never change the exit status.
+
 ## Exit status
 
 | Status | Meaning |
 |---|---|
 | 0 | Success. For `check`, the output is current. |
-| 1 | A source is invalid, or for `check`, the output is stale. |
-| 2 | Usage error, or `SOURCE` is not a directory. |
+| 1 | A source is invalid, for `check` the output is stale, or for `mutants` a targeted defect survives or a targeted class has no mutants. |
+| 2 | Usage error, including a `--limit` that is not a positive integer, or `SOURCE` is not a directory. |
 
 `--help` prints the usage and exits 0.
