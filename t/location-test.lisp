@@ -158,4 +158,11 @@
     (let* ((document (location-source (format nil "~%~%(agent \"a\" :description \"A.\" :claude-code ((\"skills\" (\"missing\"))))") "agents/a.lisp"))
            (message (find-if (lambda (s) (search "names missing skill" s)) (validate (list document)))))
       (expect (subseq message 0 16) :to-equal "agents/a.lisp:3:")))
+
+  (it "locates a similar sentence in the diagnosed document"
+    (let* ((project (location-source "(project :unique-sentence-words 3 :similar-sentence-percent 50)" "project.lisp"))
+           (first (location-source "(agent \"a\" :description \"A.\" \"The quick brown fox jumps.\")" "agents/a.lisp"))
+           (second (location-source (format nil "(agent \"b\" :description \"B.\"~%~%\"The quick brown fox walks.\")") "agents/b.lisp"))
+           (message (find-if (lambda (s) (search "similar to one in" s)) (validate (list first second) project))))
+      (expect (subseq message 0 16) :to-equal "agents/b.lisp:3:")))
 )
