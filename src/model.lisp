@@ -140,7 +140,7 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
 (defstruct (project (:constructor make-project
                         (&key description-budget facts principles actions exhaustive dimensions
                            required-phrases forbidden-phrases unique-sentence-words
-                           max-sentence-words similar-sentence-percent label-sets constraints
+                           max-sentence-words similar-sentence-percent shared-phrase-words label-sets constraints
                            exhaustive-kinds targets source-path)))
   (description-budget nil :type (or null (integer 0)) :read-only t)
   (facts '() :type list :read-only t)
@@ -156,6 +156,7 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
   (unique-sentence-words nil :type (or null (integer 1)) :read-only t)
   (max-sentence-words nil :type (or null (integer 1)) :read-only t)
   (similar-sentence-percent nil :type (or null (integer 1 99)) :read-only t)
+  (shared-phrase-words nil :type (or null (integer 4)) :read-only t)
   (label-sets '() :type list :read-only t)
   (constraints '() :type list :read-only t)
   (exhaustive-kinds '() :type list :read-only t)

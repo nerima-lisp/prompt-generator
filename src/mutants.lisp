@@ -316,6 +316,26 @@ kind to name instead."
                  collect (list target (list sentence)
                                (format nil "copied a sentence of ~A" (document-label document))))))))
    (make-mutant-class
+    "shared-phrase" " shares " (lambda (documents project)
+                                  (declare (ignore documents))
+                                  (and project (project-shared-phrase-words project)))
+    (lambda (entries documents project limit)
+      (let ((positions (mapcar #'first (document-entries entries)))
+            (minimum (project-shared-phrase-words project)))
+        (insertion-mutants
+         "shared-phrase" entries limit
+         (loop for document in documents
+               for position in positions
+               for words = (loop for unit in (shared-phrase-units (list document))
+                                 thereis (loop for tail on (cl-text-similarity-kit:unit-tokens unit)
+                                               while (>= (length tail) minimum)
+                                               for prefix = (subseq tail 0 minimum)
+                                               when (every #'stringp prefix) return prefix))
+               for target = (next-document-position entries position)
+               when (and words target)
+                 collect (list target (list (format nil "Recall ~{~A~^ ~}." words))
+                               (format nil "copied a phrase of ~A" (document-label document))))))))
+   (make-mutant-class
     "forbidden-phrase" "contains the forbidden phrase" (lambda (documents project)
                            (declare (ignore documents))
                            (and project (project-forbidden-phrases project)))

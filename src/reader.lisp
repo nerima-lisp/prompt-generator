@@ -571,13 +571,13 @@ applies only to the other formats" name))
         (split-options path (rest form) '(:description-budget :facts :actions :exhaustive :dimensions
                                           :require :forbid :constraints :exhaustive-kinds :targets
                                           :principles :unique-sentence-words :max-sentence-words
-                                          :similar-sentence-percent :label-sets))
+                                          :similar-sentence-percent :shared-phrase-words :label-sets))
       (when body
         (source-fail path "project takes only options, got ~S" body))
       (destructuring-bind (&key description-budget facts actions exhaustive dimensions
                              ((:require required)) ((:forbid forbidden)) constraints exhaustive-kinds
                              targets principles unique-sentence-words max-sentence-words
-                             similar-sentence-percent label-sets)
+                             similar-sentence-percent shared-phrase-words label-sets)
           options
         (with-source-error-form (description-budget)
           (unless (typep description-budget '(or null (integer 0)))
@@ -595,6 +595,9 @@ applies only to the other formats" name))
           (when (and similar-sentence-percent (null unique-sentence-words))
             (source-fail path ":similar-sentence-percent needs :unique-sentence-words, the length of ~
 the shortest sentence it compares")))
+        (with-source-error-form (shared-phrase-words)
+          (unless (typep shared-phrase-words '(or null (integer 4)))
+            (source-fail path ":shared-phrase-words needs an integer of at least 4")))
         (with-source-error-form (actions) (unless (keyword-set-p actions) (source-fail path ":actions needs a list of distinct keywords")))
         (let* ((valid-scope (lambda (scope)
                               (or (and (keywordp scope) (member scope actions))
@@ -640,6 +643,7 @@ macOS and Windows file systems do")))
                       :unique-sentence-words unique-sentence-words
                       :max-sentence-words max-sentence-words
                       :similar-sentence-percent similar-sentence-percent
+                      :shared-phrase-words shared-phrase-words
                       :label-sets (with-source-error-form (label-sets) (parse-label-sets path label-sets))
                       :actions actions
                       :exhaustive (mapcar (lambda (entry) (if (consp entry) entry

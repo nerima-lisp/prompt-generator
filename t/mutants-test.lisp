@@ -11,7 +11,7 @@
     (ref :agent \"alpha\" \"Steps\") \" section. Mark findings \" (label \"findings\" \"refuted\") \". Grade them \"
     (labels \"findings\") \". \"
     (rule \"beta-delete\" :action :delete :verdict :forbid \"Never delete files.\")))")
-    ("project.lisp" . "(project :actions (:push :delete) :unique-sentence-words 7 :max-sentence-words 20
+    ("project.lisp" . "(project :actions (:push :delete) :unique-sentence-words 7 :shared-phrase-words 8 :max-sentence-words 20
   :forbid ((\"smallest diff\" :reason \"Name the bound.\"))
   :label-sets ((\"verdicts\" (\"refuted\" \"survived\"))
                (\"findings\" (\"proven\" \"refuted\") :avoid ((\"disproved\" \"Say refuted.\")))))"))
@@ -69,7 +69,7 @@ section and may hold a rule on its own action."
     (let ((rows (mutant-rows)))
       (expect (mapcar #'first (remove-if-not #'second rows))
               :to-equal '("renamed-section" "plain-mention" "wrong-ref-name" "contradicting-rule"
-                          "repeated-sentence" "forbidden-phrase" "avoided-alias"
+                          "repeated-sentence" "shared-phrase" "forbidden-phrase" "avoided-alias"
                           "unmarked-shared-label" "long-sentence"))
       (loop for (name targeted enabled count survivors) in rows
             when targeted
@@ -80,6 +80,7 @@ section and may hold a rule on its own action."
             ("wrong-ref-name" "; the ref names ")
             ("contradicting-rule" "disagree on")
             ("repeated-sentence" "repeats a sentence")
+            ("shared-phrase" " shares ")
             ("forbidden-phrase" "contains the forbidden phrase")
             ("avoided-alias" "which label set")
             ("unmarked-shared-label" "in plain text, a label of the sets")
@@ -116,6 +117,7 @@ plain-mention 1 1 0~@
 wrong-ref-name 1 1 0~@
 contradicting-rule 2 2 0~@
 repeated-sentence - - -~@
+shared-phrase - - -~@
 forbidden-phrase - - -~@
 avoided-alias - - -~@
 unmarked-shared-label 2 2 0~@

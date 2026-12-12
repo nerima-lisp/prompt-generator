@@ -149,20 +149,19 @@
 
 (defparameter *similar-words* '("alpha" "beta" "gamma"))
 
-(defun test-trigrams (words)
-  (remove-duplicates (loop for (a b c) on words while c collect (list a b c)) :test #'equal))
+(defun test-content-words (words) (remove-duplicates words :test #'equal))
 
 (defun similar-pairs (documents limit percent)
   "A reference count of the similar sentence pairs in DOCUMENTS, each a list of sentences given as
 word lists, by comparing every pair."
   (let ((entries (loop for sentences in documents for document from 0
                        append (loop for words in (remove-duplicates sentences :test #'equal)
-                                    when (and (>= (length words) limit) (test-trigrams words))
+                                    when (and (>= (length words) limit) (test-content-words words))
                                       collect (list document words)))))
     (loop for ((document words) . rest) on entries
           sum (loop for (other other-words) in rest
-                    for a = (test-trigrams words)
-                    for b = (test-trigrams other-words)
+                    for a = (test-content-words words)
+                    for b = (test-content-words other-words)
                     for common = (length (intersection a b :test #'equal))
                     for union = (- (+ (length a) (length b)) common)
                     do (sentence-reach (cond ((= document other) "same document")
@@ -170,7 +169,7 @@ word lists, by comparing every pair."
                                              ((= (* 100 common) (* percent union)) "at P")
                                              ((> (* 100 common) (* percent union)) "above P")
                                              (t "below P")))
-                    count (and (/= document other) (not (equal words other-words))
+                    count (and (not (equal words other-words))
                                (>= (* 100 common) (* percent union)))))))
 
 (describe ":similar-sentence-percent"
@@ -178,7 +177,7 @@ word lists, by comparing every pair."
     (expect (principle-problems "(project :unique-sentence-words 5 :similar-sentence-percent 50)"
                                 "(skill \"a\" :description \"d\" \"Run the whole gate before you push the branch.\")"
                                 "(skill \"b\" :description \"d\" \"Run the whole gate before you push a branch.\")")
-            :to-equal '("skill \"b\" has a sentence 55% similar to one in skill \"a\", over :similar-sentence-percent 50: \"run the whole gate before you push a branch.\" and \"run the whole gate before you push the branch.\"; keep it in one document and refer to it from the other")))
+            :to-equal '("skill \"b\" has a sentence 100% similar to one in skill \"a\", over :similar-sentence-percent 50: \"run the whole gate before you push a branch.\" and \"run the whole gate before you push the branch.\"; keep it in one document and refer to it from the other")))
 
   (it-property "reports exactly the cross-document pairs at or above the percentage, except exact repeats"
       ((documents (gen-list (gen-list (gen-list (gen-integer :min 0 :max 2) :min-length 3 :max-length 7)
@@ -208,11 +207,11 @@ word lists, by comparing every pair."
               :to-be (similar-pairs documents limit percent))))
 
   (it-each ((58 1) (59 0))
-      "counts 29 shared of 50 trigrams as similar at ~D percent: ~D report"
+      "counts 29 shared of 50 content words as similar at ~D percent: ~D report"
       (percent expected)
     (flet ((sentence (prefix count)
              (format nil "~{~A~^ ~}."
-                     (append (loop for i from 1 to 31 collect (format nil "w~D" i))
+                     (append (loop for i from 1 to 29 collect (format nil "w~D" i))
                              (loop for i from 1 to count collect (format nil "~A~D" prefix i))))))
       (expect (messages-with "% similar"
                              (principle-problems
@@ -220,6 +219,10 @@ word lists, by comparing every pair."
                               (format nil "(skill \"a\" :description \"d\" ~S)" (sentence "a" 10))
                               (format nil "(skill \"b\" :description \"d\" ~S)" (sentence "b" 11))))
               :to-be expected)))
+
+  (it "reaches an exact content-word threshold"
+    (expect (similar-pairs '((("alpha" "alpha" "alpha")) (("alpha" "beta" "beta"))) 3 50)
+            :to-equal 1))
 
   (it-each (("same document") ("exact repeat") ("at P") ("above P") ("below P"))
       "reached the input class ~A"

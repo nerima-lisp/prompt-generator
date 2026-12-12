@@ -24,6 +24,23 @@
         "type": "github"
       }
     },
+    "cl-text-similarity-kit": {
+      "flake": false,
+      "locked": {
+        "lastModified": 1797106163,
+        "narHash": "sha256-gA1xNXHmZno84T0Pl2FLZxFbuPt30shViZX8lgrUIgw=",
+        "owner": "nerima-lisp",
+        "repo": "cl-text-similarity-kit",
+        "rev": "3d0bb63e49c34dd81499f1ee6857ef39131bee50",
+        "type": "github"
+      },
+      "original": {
+        "owner": "nerima-lisp",
+        "repo": "cl-text-similarity-kit",
+        "rev": "3d0bb63e49c34dd81499f1ee6857ef39131bee50",
+        "type": "github"
+      }
+    },
     "cl-weave": {
       "flake": false,
       "locked": {
@@ -60,6 +77,7 @@
     "root": {
       "inputs": {
         "cl-nix-forge": "cl-nix-forge",
+        "cl-text-similarity-kit": "cl-text-similarity-kit",
         "cl-weave": "cl-weave",
         "nixpkgs": "nixpkgs",
         "treefmt-nix": "treefmt-nix"

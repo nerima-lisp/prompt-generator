@@ -76,6 +76,7 @@ in source order, wrapping around to the first.
 | `wrong-ref-name` | In "the alpha agent's" before a `ref`, the name becomes another document of the ref's kind | Document names before refs | always |
 | `contradicting-rule` | A copy of a rule with another verdict goes into the next document | Rule disagreement | a rule exists |
 | `repeated-sentence` | A sentence of one document goes into the next | `:unique-sentence-words` | the option is set |
+| `shared-phrase` | The first qualifying run of one document goes into the next | `:shared-phrase-words` | the option is set |
 | `forbidden-phrase` | "Do this <phrase>." goes into the first document the phrase does not except | `:forbid` | the option is set |
 | `avoided-alias` | "Use the <alias>." goes into the first document | `:avoid` in `:label-sets` | an alias is declared |
 | `unmarked-shared-label` | A `label` of a label that two sets share becomes plain text | Label sets | such a label is marked |

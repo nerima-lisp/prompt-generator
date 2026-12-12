@@ -6,6 +6,7 @@
       (let* ((asd (asdf:system-source-file "prompt-generator"))
              (form `(progn
                       (asdf:load-asd ,asd)
+                      (asdf:load-system "cl-text-similarity-kit")
                       (let ((warned nil) (compiling t) (file nil))
                         (handler-bind ((warning (lambda (condition)
                                                   (when compiling

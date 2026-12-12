@@ -4,9 +4,6 @@
 ;;; opposed to the text that forms such as REF render. A word character is a letter, a digit,
 ;;; or an underscore.
 
-(defun word-char-p (char)
-  (or (alphanumericp char) (char= char #\_)))
-
 (defun inline-runs (document)
   "Every list of inline parts in DOCUMENT whose strings render next to each other: each run of
 inline parts in a body, the parts of each list item, each table cell, and the body of each rule
@@ -279,55 +276,115 @@ writes bare, in its plain text."
                                                    0 (min count 12))
                                            (> count 12)))))))
 
-(defun word-trigrams (sentence)
-  "The distinct runs of three consecutive words in SENTENCE, where a word is a run of word
-characters."
-  (let ((words (remove "" (uiop:split-string (substitute-if #\Space (complement #'word-char-p)
-                                                             sentence)
-                                              :separator " ")
-                       :test #'string=)))
-    (remove-duplicates (loop for (a b c) on words
-                             while c
-                             collect (format nil "~A ~A ~A" a b c))
-                       :test #'string=)))
-
 (defun similar-sentence-errors (documents project sentence-cache)
-  "With :similar-sentence-percent P, every pair of sentences in different documents, each of at
-least :unique-sentence-words words, whose sets of word trigrams A and B have
-100 |A ∩ B| >= P |A ∪ B|. A pair of equal sentences is left to :unique-sentence-words."
+  "Report different sentences with sufficiently similar content words."
   (let ((percent (and project (project-similar-sentence-percent project)))
         (limit (and project (project-unique-sentence-words project))))
     (when (and percent limit)
-      (let* ((entries (coerce (loop for document in documents
-                                    append (loop for sentence in (cdr (assoc document sentence-cache :test #'eq))
-                                                 for grams = (word-trigrams sentence)
-                                                 when (and grams (>= (word-count sentence) limit))
-                                                   collect (list document sentence grams)))
-                              'vector))
-             (index (make-hash-table :test #'equal))
-             (errors '()))
-        (loop for position from (1- (length entries)) downto 0
-              do (dolist (gram (third (aref entries position)))
-                   (push position (gethash gram index))))
-        (dotimes (i (length entries) (nreverse errors))
-          (destructuring-bind (document sentence grams) (aref entries i)
-            (let ((shared (make-hash-table)))
-              (dolist (gram grams)
-                (dolist (j (gethash gram index))
-                  (when (> j i) (incf (gethash j shared 0)))))
-              (loop for j in (sort (loop for j being the hash-keys of shared collect j) #'<)
-                    for (other other-sentence other-grams) = (aref entries j)
-                    for common = (gethash j shared)
-                    for union = (- (+ (length grams) (length other-grams)) common)
-                    when (and (not (eq other document))
-                              (string/= sentence other-sentence)
-                              (>= (* 100 common) (* percent union)))
-                      do (push (format nil "~@[~A: ~]~A has a sentence ~D% similar to one in ~A, ~
-over :similar-sentence-percent ~D: ~S and ~S; keep it in one document and refer to it from the other"
-                                       (source-location (document-source-path other) other-sentence) (document-label other)
-                                       (floor (* 100 common) union) (document-label document)
-                                       percent other-sentence sentence)
-                               errors)))))))))
+      (let* ((units (coerce
+                     (loop for document in documents
+                           append (loop for sentence in (cdr (assoc document sentence-cache :test #'eq))
+                                        when (>= (word-count sentence) limit)
+                                          collect (cl-text-similarity-kit:make-unit
+                                                   :group document :location (cons document sentence)
+                                                   :text sentence :tokens (cl-text-similarity-kit:words sentence))))
+                     'vector))
+             (pairs (cl-text-similarity-kit:search-pairs (coerce units 'list)
+                                                        :measure :content :scope :all
+                                                        :threshold (/ percent 100))))
+        (loop for pair in pairs
+              for first = (cl-text-similarity-kit:unit-location
+                           (aref units (cl-text-similarity-kit:pair-first pair)))
+              for second = (cl-text-similarity-kit:unit-location
+                            (aref units (cl-text-similarity-kit:pair-second pair)))
+              for document = (car first)
+              for other = (car second)
+              for sentence = (cdr first)
+              for other-sentence = (cdr second)
+              for percent-score = (floor (* 100 (cl-text-similarity-kit:pair-shared pair))
+                                         (cl-text-similarity-kit:pair-union pair))
+              collect (if (eq document other)
+                          (format nil "~@[~A: ~]~A has two sentences ~D% similar, over :similar-sentence-percent ~D: ~S and ~S; keep one"
+                                  (source-location (document-source-path other) sentence)
+                                  (document-label other) percent-score percent sentence other-sentence)
+                          (format nil "~@[~A: ~]~A has a sentence ~D% similar to one in ~A, over :similar-sentence-percent ~D: ~S and ~S; keep it in one document and refer to it from the other"
+                                  (source-location (document-source-path other) other-sentence)
+                                  (document-label other) percent-score (document-label document)
+                                  percent other-sentence sentence)))))))
+(defun shared-phrase-units (documents)
+  (labels ((unit-for (document parts)
+                 (multiple-value-bind (text origins)
+                     (merge-provenance
+                      (mapcar (lambda (part)
+                                (if (stringp part) (cons part part) (cons (string #\Null) part)))
+                              parts))
+                   (let ((tokens '()) (sources '()) (start nil) (index 0) (length (length text)))
+                     (labels ((finish (end)
+                                (when start
+                                  (push (string-downcase (subseq text start end)) tokens)
+                                  (push (aref origins start) sources)
+                                  (setf start nil)))
+                              (break-at (end)
+                                (finish end)
+                                (push :break tokens)
+                                (push nil sources)))
+                       (loop while (< index length)
+                             for char = (char text index)
+                             do (cond
+                                  ((char= char #\Null) (break-at index) (incf index))
+                                  ((char= char #\`)
+                                   (let* ((end (or (position #\` text :start index :test-not #'char=) length))
+                                          (fence (subseq text index end))
+                                          (close (loop for at = (search fence text :start2 end)
+                                                         then (search fence text :start2 (1+ at))
+                                                       while (and at (not (position #\Null text :start end :end at)))
+                                                       when (let ((after (+ at (length fence))))
+                                                              (or (= after length)
+                                                                  (char/= (char text after) #\`)))
+                                                         return at)))
+                                     (finish index)
+                                     (if close
+                                         (progn (break-at index) (setf index (+ close (length fence))))
+                                         (setf index end))))
+                                  ((word-char-p char)
+                                   (unless start (setf start index))
+                                   (incf index))
+                                  (t (finish index) (incf index))))
+                       (finish length))
+                     (let* ((tokens (nreverse tokens))
+                            (location (list document tokens (coerce (nreverse sources) 'vector))))
+                       (cl-text-similarity-kit:make-unit :group document :location location
+                                                          :text "" :tokens tokens)))))
+               (units-for (document)
+                 (let ((links (loop for part in (document-parts document)
+                                    when (link-p part) collect (link-parts part))))
+                   (loop for parts in (inline-runs document)
+                         unless (member parts links :test #'eq)
+                           collect (unit-for document parts)))))
+    (loop for document in documents append (units-for document))))
+(defun shared-phrase-errors (documents project)
+  (let ((minimum (and project (project-shared-phrase-words project))))
+    (when minimum
+      (let* ((units (shared-phrase-units documents))
+             (runs (cl-text-similarity-kit:shared-runs units minimum))
+             (pairs (make-hash-table :test #'equal)))
+        (dolist (run runs)
+          (let* ((first (cl-text-similarity-kit:shared-run-first-location run))
+                 (second (cl-text-similarity-kit:shared-run-second-location run)))
+            (push run (gethash (cons (first first) (first second)) pairs))))
+        (loop for (first . rest) on documents
+              append (loop for second in rest
+                           for runs = (nreverse (gethash (cons first second) pairs))
+                           when runs
+                             collect (let* ((run (first runs))
+                                            (location (cl-text-similarity-kit:shared-run-second-location run))
+                                            (tokens (cl-text-similarity-kit:shared-run-tokens run))
+                                            (position (search tokens (second location) :test #'equal))
+                                            (source (and position (aref (third location) position))))
+                                       (format nil "~@[~A: ~]~A shares ~D run~:P of ~D words with ~A, such as ~S; keep the text in one document and refer to it from the other"
+                                               (source-location (document-source-path second) source)
+                                               (document-label second) (length runs) minimum
+                                               (document-label first) (format nil "~{~A~^ ~}" tokens)))))))))
 
 ;;; Label sets: a word that labels a status or a class means one thing per set. A label that two
 ;;; sets share is ambiguous in plain text, and an alias a set avoids stands in for its labels.

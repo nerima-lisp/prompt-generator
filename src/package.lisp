@@ -1,5 +1,6 @@
 (defpackage #:prompt-generator
   (:use #:cl)
+  (:import-from #:cl-text-similarity-kit #:normalized #:word-char-p)
   (:export
    ;; Conditions
    #:source-error

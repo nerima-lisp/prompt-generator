@@ -197,46 +197,11 @@
       (finish))
     (values (nreverse blocks) (nreverse maps))))
 
-(defparameter *abbreviations* '("e.g." "i.e." "vs." "etc." "cf.")
-  "Abbreviations whose period does not end a sentence.")
-
-(defun abbreviation-before-p (block end)
-  "True when the text of BLOCK before END is one of *ABBREVIATIONS* as a whole word."
-  (some (lambda (abbreviation)
-          (let ((start (- end (length abbreviation))))
-            (and (>= start 0)
-                 (string-equal abbreviation block :start2 start :end2 end)
-                 (or (zerop start) (not (alpha-char-p (char block (1- start))))))))
-        *abbreviations*))
-
 (defun sentences (block &optional origins)
-  "The normalized sentences of BLOCK, with their source lines when ORIGINS are supplied."
-  (let ((start 0) (result '()) (length (length block)))
-    (labels ((add-sentence (end)
-               (let* ((raw (subseq block start end))
-                      (sentence (string-trim "\"'()“”‘’* " (normalized raw)))
-                      (first (position-if-not
-                              (lambda (char) (find char "\"'()“”‘’* " ))
-                              raw)))
-                 (unless (string= sentence "")
-                   (when (and origins first)
-                     (remember-source-line sentence (source-line (aref origins (+ start first)))))
-                   (push sentence result)))))
-      (loop for position from 0 below length
-            when (find (char block position) ".?!")
-              do (let ((end (or (position-if-not (lambda (char) (find char "\"')”’*`")) block
-                                                 :start (1+ position))
-                                length)))
-                   (when (and (not (abbreviation-before-p block (1+ position)))
-                              (or (= end length)
-                                  (and (char= (char block end) #\Space)
-                                       (< (1+ end) length)
-                                       (let ((next (char block (1+ end))))
-                                         (or (upper-case-p next) (find next "\"'(`*[“‘"))))))
-                     (add-sentence end)
-                     (setf start end))))
-      (when (< start length) (add-sentence length)))
-    result))
+  (loop for (sentence . position) in (cl-text-similarity-kit:sentences-with-positions block)
+        do (when origins
+             (remember-source-line sentence (source-line (aref origins position))))
+        collect sentence))
 
 (defun document-sentences (document)
   "The distinct sentences of DOCUMENT's paragraphs, list items, and headings, normalized."
@@ -460,19 +425,6 @@ file systems are case-insensitive by default."
             (setf (gethash path seen) document))))
     (nreverse errors)))
 
-(defun normalized (text)
-  "TEXT in lower case with each run of whitespace reduced to one space, so that a phrase matches
-however the Markdown wraps it."
-  (string-trim " "
-               (with-output-to-string (out)
-                 (let ((space nil))
-                   (loop for char across text
-                         do (if (member char '(#\Space #\Tab #\Newline #\Return))
-                                (setf space t)
-                                (progn (when space (write-char #\Space out))
-                                       (setf space nil)
-                                       (write-char (char-downcase char) out))))))))
-
 (defun phrase-errors (documents project)
   "Required phrases a document lacks and forbidden phrases a document contains."
   (when project
@@ -546,6 +498,7 @@ path it concerns. An empty list means the sources can be generated."
        (repeated-sentence-errors documents project sentence-cache)
        (long-sentence-errors documents project sentence-cache)
        (similar-sentence-errors documents project sentence-cache)
+       (shared-phrase-errors documents project)
        (budget-errors documents project)
        (rule-errors documents project)
        (structure-errors documents project)

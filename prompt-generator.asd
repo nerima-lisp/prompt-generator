@@ -12,7 +12,7 @@ files that coding agents load."
   :homepage "https://github.com/nerima-lisp/prompt-generator"
   :bug-tracker "https://github.com/nerima-lisp/prompt-generator/issues"
   :source-control (:git "https://github.com/nerima-lisp/prompt-generator.git")
-  :depends-on ()
+  :depends-on ("cl-text-similarity-kit")
   :pathname "src"
   :serial t
   :components

@@ -190,7 +190,8 @@ Markdown:
 | `:principles` | Named principles that documents cite with `(principle "name")`, each as `("name" "url")`, where the URL is the principle's primary source. Every declared principle must be cited, and every citation must name a declared principle with the same spelling. |
 | `:unique-sentence-words` | When set, a sentence of at least this many words may appear in only one document; see [Checks](../reference/checks.md). |
 | `:max-sentence-words` | When set, no sentence may have more words than this; see [Checks](../reference/checks.md). |
-| `:similar-sentence-percent` | When set, an integer from 1 to 99: two documents may not hold sentences, each of at least `:unique-sentence-words` words, whose word trigrams overlap by this percentage or more; see [Checks](../reference/checks.md). Requires `:unique-sentence-words`. |
+| `:similar-sentence-percent` | When set, an integer from 1 to 99: similar sentences within or across documents are reported using content-word similarity. Requires `:unique-sentence-words`; see [Checks](../reference/checks.md). |
+| `:shared-phrase-words` | When set, an integer of at least 4: report shared runs of this many plain-text words across documents; see [Checks](../reference/checks.md). |
 | `:label-sets` | Named sets of labels, such as statuses or severities; see [Label sets](label-sets.md). |
 | `:actions`, `:dimensions`, `:exhaustive` | The vocabulary of rules; see [Rules](rules.md). |
 | `:constraints`, `:exhaustive-kinds` | What documents must or must not contain; see [Constraints](constraints.md). |

@@ -15,6 +15,11 @@
       flake = false;
     };
 
+    cl-text-similarity-kit = {
+      url = "github:nerima-lisp/cl-text-similarity-kit/3d0bb63e49c34dd81499f1ee6857ef39131bee50";
+      flake = false;
+    };
+
     treefmt-nix = {
       url = "github:numtide/treefmt-nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -27,6 +32,7 @@
       nixpkgs,
       cl-nix-forge,
       cl-weave,
+      cl-text-similarity-kit,
       treefmt-nix,
     }:
     let
@@ -53,6 +59,14 @@
       executable.programPath = "src/prompt-generator";
       # The tests check that this guide lists every frontmatter field the reader accepts.
       sourceInclude = [ ./docs/src/guide/claude-code.md ];
+      lispDependencies = ctx: [
+        (ctx.cl.lispDerivation {
+          pname = "cl-text-similarity-kit";
+          version = ctx.cl.fromAsdSystem (cl-text-similarity-kit + "/cl-text-similarity-kit.asd");
+          src = cl-text-similarity-kit;
+          lispSystem = "cl-text-similarity-kit";
+        })
+      ];
       lispCheckDependencies = ctx: [
         (ctx.cl.lispDerivation {
           pname = "cl-weave";

@@ -83,6 +83,42 @@
       "reached the input class ~A"
       (class)
     (expect (plusp (reached class)) :to-be-truthy)))
+(describe "shared phrases and content similarity"
+  (it "reports a run across adjacent strings at the later document's first word"
+    (let* ((project (location-source "(project :shared-phrase-words 4)" "project.lisp"))
+           (a (location-source "(agent \"a\" :description \"A.\" \"alpha beta gamma delta\")" "agents/a.lisp"))
+           (b (location-source (format nil "(agent \"b\" :description \"B.\"~%~%\"alpha beta \"~%\"gamma delta\")") "agents/b.lisp"))
+           (message (find-if (lambda (s) (search " shares " s)) (validate (list a b) project))))
+      (expect message :to-equal "agents/b.lisp:3: agent \"b\" shares 1 run of 4 words with agent \"a\", such as \"alpha beta gamma delta\"; keep the text in one document and refer to it from the other")))
+  (it "does not join words across a ref or a code span"
+    (let* ((project (location-source "(project :shared-phrase-words 4)" "project.lisp"))
+           (a (location-source "(agent \"a\" :description \"A.\" \"alpha beta gamma delta\")" "agents/a.lisp"))
+           (b (location-source "(agent \"b\" :description \"B.\" \"alpha beta \" (ref :agent \"a\" \"S\") \" gamma delta\")" "agents/b.lisp"))
+           (c (location-source "(agent \"c\" :description \"C.\" \"alpha beta `hidden` gamma delta\")" "agents/c.lisp")))
+      (expect (count-if (lambda (s) (search " shares " s)) (validate (list a b c) project)) :to-equal 0)))
+  (it "reports whole copied sentences independently of the repeated-sentence check"
+    (let* ((project (location-source "(project :shared-phrase-words 4 :unique-sentence-words 4)" "project.lisp"))
+           (a (location-source "(agent \"a\" :description \"A.\" \"Alpha beta gamma delta.\")" "agents/a.lisp"))
+           (b (location-source "(agent \"b\" :description \"B.\" \"Alpha beta gamma delta.\")" "agents/b.lisp"))
+           (messages (validate (list a b) project)))
+      (expect (count-if (lambda (s) (search " shares " s)) messages) :to-equal 1)
+      (expect (count-if (lambda (s) (search "repeats a sentence" s)) messages) :to-equal 1)))
+  (it "reports inflections within a document at the later sentence"
+    (let* ((project (location-source "(project :unique-sentence-words 3 :similar-sentence-percent 60)" "project.lisp"))
+           (document (location-source (format nil "(agent \"a\" :description \"A.\"~%~%\"Cats guard doors daily. \"~%\"Cat guards door daily.\")") "agents/a.lisp"))
+           (message (find-if (lambda (s) (search "two sentences" s)) (validate (list document) project))))
+      (expect (subseq message 0 16) :to-equal "agents/a.lisp:4:")
+      (expect (search "100% similar" message) :not :to-be nil)))
+  (it "does not compare sentences that share only stopwords"
+    (let* ((project (location-source "(project :unique-sentence-words 3 :similar-sentence-percent 60)" "project.lisp"))
+           (a (location-source "(agent \"a\" :description \"A.\" \"The cat can run.\")" "agents/a.lisp"))
+           (b (location-source "(agent \"b\" :description \"B.\" \"The dog can swim.\")" "agents/b.lisp")))
+      (expect (count-if (lambda (s) (search "% similar" s)) (validate (list a b) project)) :to-equal 0)))
+  (it "requires a shared phrase floor of at least four"
+    (expect (location-error "(project :shared-phrase-words 4)" "project.lisp") :to-equal nil)
+    (dolist (value '("3" "\"4\""))
+      (let ((message (location-error (format nil "(project~%~% :shared-phrase-words ~A)" value) "project.lisp")))
+        (expect (subseq message 0 15) :to-equal (if (string= value "3") "project.lisp:1:" "project.lisp:3:"))))))
 
 (defparameter *ref-names* '("alpha" "beta-x" "gamma" "delta"))
 
