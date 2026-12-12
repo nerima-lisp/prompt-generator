@@ -475,17 +475,26 @@ applies only to the other formats" name))
   (multiple-value-bind (options body)
       (split-options path (rest form) '(:description-budget :facts :actions :exhaustive :dimensions
                                         :require :forbid :constraints :exhaustive-kinds :targets
-                                        :principles :unique-sentence-words))
+                                        :principles :unique-sentence-words :max-sentence-words
+                                        :similar-sentence-percent))
     (when body
       (source-fail path "project takes only options, got ~S" body))
     (destructuring-bind (&key description-budget facts actions exhaustive dimensions
                            ((:require required)) ((:forbid forbidden)) constraints exhaustive-kinds
-                           targets principles unique-sentence-words)
+                           targets principles unique-sentence-words max-sentence-words
+                           similar-sentence-percent)
         options
       (unless (typep description-budget '(or null (integer 0)))
         (source-fail path ":description-budget needs a non-negative integer"))
       (unless (typep unique-sentence-words '(or null (integer 1)))
         (source-fail path ":unique-sentence-words needs a positive integer"))
+      (unless (typep max-sentence-words '(or null (integer 1)))
+        (source-fail path ":max-sentence-words needs a positive integer"))
+      (unless (typep similar-sentence-percent '(or null (integer 1 99)))
+        (source-fail path ":similar-sentence-percent needs an integer from 1 to 99"))
+      (when (and similar-sentence-percent (null unique-sentence-words))
+        (source-fail path ":similar-sentence-percent needs :unique-sentence-words, the length of ~
+the shortest sentence it compares"))
       (unless (keyword-set-p actions)
         (source-fail path ":actions needs a list of distinct keywords"))
       (unless (and (listp exhaustive)
@@ -525,6 +534,8 @@ macOS and Windows file systems do")))
                     :facts (parse-facts path facts)
                     :principles (parse-principles path principles)
                     :unique-sentence-words unique-sentence-words
+                    :max-sentence-words max-sentence-words
+                    :similar-sentence-percent similar-sentence-percent
                     :actions actions
                     :exhaustive (mapcar #'uiop:ensure-list exhaustive)
                     :dimensions dimensions

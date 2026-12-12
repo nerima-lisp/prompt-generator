@@ -204,3 +204,71 @@ writes bare, in its plain text."
                                                                        (normalized-keeping-breaks before))
                                                            part documents)))
                                 (and error (list error))))))
+
+;;; Sentence checks over the rendered prose, split and counted as :unique-sentence-words does.
+
+(defun long-sentence-errors (documents project)
+  "With :max-sentence-words, every sentence with more words than it allows."
+  (let ((limit (and project (project-max-sentence-words project))))
+    (when limit
+      (loop for document in documents
+            append (loop for sentence in (document-sentences document)
+                         for count = (word-count sentence)
+                         when (> count limit)
+                           collect (format nil "~@[~A: ~]~A has a sentence of ~D words, over ~
+:max-sentence-words ~D: \"~{~A~^ ~}~:[~; ...~]\""
+                                           (document-source-path document)
+                                           (document-label document) count limit
+                                           (subseq (uiop:split-string sentence :separator " ")
+                                                   0 (min count 12))
+                                           (> count 12)))))))
+
+(defun word-trigrams (sentence)
+  "The distinct runs of three consecutive words in SENTENCE, where a word is a run of word
+characters."
+  (let ((words (remove "" (uiop:split-string (substitute-if #\Space (complement #'word-char-p)
+                                                             sentence)
+                                              :separator " ")
+                       :test #'string=)))
+    (remove-duplicates (loop for (a b c) on words
+                             while c
+                             collect (format nil "~A ~A ~A" a b c))
+                       :test #'string=)))
+
+(defun similar-sentence-errors (documents project)
+  "With :similar-sentence-percent P, every pair of sentences in different documents, each of at
+least :unique-sentence-words words, whose sets of word trigrams A and B have
+100 |A ∩ B| >= P |A ∪ B|. A pair of equal sentences is left to :unique-sentence-words."
+  (let ((percent (and project (project-similar-sentence-percent project)))
+        (limit (and project (project-unique-sentence-words project))))
+    (when (and percent limit)
+      (let* ((entries (coerce (loop for document in documents
+                                    append (loop for sentence in (document-sentences document)
+                                                 for grams = (word-trigrams sentence)
+                                                 when (and grams (>= (word-count sentence) limit))
+                                                   collect (list document sentence grams)))
+                              'vector))
+             (index (make-hash-table :test #'equal))
+             (errors '()))
+        (loop for position from (1- (length entries)) downto 0
+              do (dolist (gram (third (aref entries position)))
+                   (push position (gethash gram index))))
+        (dotimes (i (length entries) (nreverse errors))
+          (destructuring-bind (document sentence grams) (aref entries i)
+            (let ((shared (make-hash-table)))
+              (dolist (gram grams)
+                (dolist (j (gethash gram index))
+                  (when (> j i) (incf (gethash j shared 0)))))
+              (loop for j in (sort (loop for j being the hash-keys of shared collect j) #'<)
+                    for (other other-sentence other-grams) = (aref entries j)
+                    for common = (gethash j shared)
+                    for union = (- (+ (length grams) (length other-grams)) common)
+                    when (and (not (eq other document))
+                              (string/= sentence other-sentence)
+                              (>= (* 100 common) (* percent union)))
+                      do (push (format nil "~@[~A: ~]~A has a sentence ~D% similar to one in ~A, ~
+over :similar-sentence-percent ~D: ~S and ~S; keep it in one document and refer to it from the other"
+                                       (document-source-path other) (document-label other)
+                                       (floor (* 100 common) union) (document-label document)
+                                       percent other-sentence sentence)
+                               errors)))))))))

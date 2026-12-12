@@ -452,6 +452,8 @@ path it concerns. An empty list means the sources can be generated."
      (unused-fact-errors documents project)
      (unused-principle-errors documents project)
      (repeated-sentence-errors documents project)
+     (long-sentence-errors documents project)
+     (similar-sentence-errors documents project)
      (budget-errors documents project)
      (rule-errors documents project)
      (structure-errors documents project)

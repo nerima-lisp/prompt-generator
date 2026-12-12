@@ -108,3 +108,113 @@
     (let ((condition (source-condition "(project :unique-sentence-words 0)")))
       (expect condition :not :to-be nil)
       (expect (search ":unique-sentence-words needs" (source-error-message condition)) :not :to-be nil))))
+
+(defvar *sentence-reached* (make-hash-table :test #'equal))
+
+(defun sentence-reach (class)
+  (incf (gethash class *sentence-reached* 0)))
+
+(describe ":max-sentence-words"
+  (it "reports a longer sentence with its count and first words"
+    (expect (principle-problems "(project :max-sentence-words 3)"
+                                "(skill \"s\" :description \"d\" \"Run the whole gate now.\")")
+            :to-equal '("skill \"s\" has a sentence of 5 words, over :max-sentence-words 3: \"run the whole gate now.\"")))
+
+  (it "shows only the first 12 words of a long sentence"
+    (expect (principle-problems "(project :max-sentence-words 12)"
+                                "(skill \"s\" :description \"d\" \"A b c d e f g h i j k l m.\")")
+            :to-satisfy (mentions "13 words, over :max-sentence-words 12: \"a b c d e f g h i j k l ...\"")))
+
+  (it-property "reports a sentence exactly when it has more words than the limit"
+      ((limit (gen-integer :min 2 :max 10))
+       (offset (gen-integer :min -1 :max 1)))
+    (let ((count (+ limit offset)))
+      (sentence-reach (format nil "limit ~@D" offset))
+      (expect (length (principle-problems
+                       (format nil "(project :max-sentence-words ~D)" limit)
+                       (format nil "(skill \"s\" :description ~S ~S)"
+                               (format nil "~{~A~^ ~}." (make-list (+ limit 5) :initial-element "Long"))
+                               (format nil "Word~{ ~A~}." (make-list (1- count) :initial-element "word")))))
+              :to-be (if (> count limit) 1 0))))
+
+  (it-each (("limit -1") ("limit +0") ("limit +1"))
+      "reached the input class ~A"
+      (class)
+    (expect (plusp (gethash class *sentence-reached* 0)) :to-be-truthy))
+
+  (it "rejects a limit that is not a positive integer"
+    (expect (search ":max-sentence-words needs"
+                    (source-error-message (source-condition "(project :max-sentence-words 0)")))
+            :not :to-be nil)))
+
+(defparameter *similar-words* '("alpha" "beta" "gamma"))
+
+(defun test-trigrams (words)
+  (remove-duplicates (loop for (a b c) on words while c collect (list a b c)) :test #'equal))
+
+(defun similar-pairs (documents limit percent)
+  "A reference count of the similar sentence pairs in DOCUMENTS, each a list of sentences given as
+word lists, by comparing every pair."
+  (let ((entries (loop for sentences in documents for document from 0
+                       append (loop for words in (remove-duplicates sentences :test #'equal)
+                                    when (and (>= (length words) limit) (test-trigrams words))
+                                      collect (list document words)))))
+    (loop for ((document words) . rest) on entries
+          sum (loop for (other other-words) in rest
+                    for a = (test-trigrams words)
+                    for b = (test-trigrams other-words)
+                    for common = (length (intersection a b :test #'equal))
+                    for union = (- (+ (length a) (length b)) common)
+                    do (sentence-reach (cond ((= document other) "same document")
+                                             ((equal words other-words) "exact repeat")
+                                             ((= (* 100 common) (* percent union)) "at P")
+                                             ((> (* 100 common) (* percent union)) "above P")
+                                             (t "below P")))
+                    count (and (/= document other) (not (equal words other-words))
+                               (>= (* 100 common) (* percent union)))))))
+
+(describe ":similar-sentence-percent"
+  (it "reports a lightly edited sentence in another document once"
+    (expect (principle-problems "(project :unique-sentence-words 5 :similar-sentence-percent 50)"
+                                "(skill \"a\" :description \"d\" \"Run the whole gate before you push the branch.\")"
+                                "(skill \"b\" :description \"d\" \"Run the whole gate before you push a branch.\")")
+            :to-equal '("skill \"b\" has a sentence 55% similar to one in skill \"a\", over :similar-sentence-percent 50: \"run the whole gate before you push a branch.\" and \"run the whole gate before you push the branch.\"; keep it in one document and refer to it from the other")))
+
+  (it-property "reports exactly the cross-document pairs at or above the percentage, except exact repeats"
+      ((documents (gen-list (gen-list (gen-list (gen-integer :min 0 :max 2) :min-length 3 :max-length 7)
+                                      :min-length 1 :max-length 3)
+                            :min-length 2 :max-length 3))
+       (percent (gen-member '(20 25 30 40 50 60 75)))
+       (limit (gen-integer :min 3 :max 5))
+       (copy (gen-member '(nil t))))
+    (let ((documents (loop for sentences in (if copy
+                                                (list* (first documents)
+                                                       (cons (first (first documents)) (second documents))
+                                                       (cddr documents))
+                                                documents)
+                           collect (loop for indices in sentences
+                                         collect (mapcar (lambda (index) (nth index *similar-words*))
+                                                         indices)))))
+      (expect (messages-with "% similar"
+                             (apply #'principle-problems
+                                    (format nil "(project :unique-sentence-words ~D :similar-sentence-percent ~D)"
+                                            limit percent)
+                                    (loop for sentences in documents for index from 0
+                                          collect (format nil "(skill \"s~D\" :description \"d\" ~S)" index
+                                                          (format nil "~{~A~^ ~}"
+                                                                  (mapcar (lambda (words)
+                                                                            (format nil "~@(~A~)~{ ~A~}." (first words) (rest words)))
+                                                                          sentences))))))
+              :to-be (similar-pairs documents limit percent))))
+
+  (it-each (("same document") ("exact repeat") ("at P") ("above P") ("below P"))
+      "reached the input class ~A"
+      (class)
+    (expect (plusp (gethash class *sentence-reached* 0)) :to-be-truthy))
+
+  (it-each (("(project :similar-sentence-percent 50)" "needs :unique-sentence-words")
+            ("(project :unique-sentence-words 5 :similar-sentence-percent 100)" "from 1 to 99")
+            ("(project :unique-sentence-words 5 :similar-sentence-percent 0)" "from 1 to 99"))
+      "rejects ~A"
+      (project fragment)
+    (expect (search fragment (source-error-message (source-condition project))) :not :to-be nil)))

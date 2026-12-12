@@ -185,6 +185,8 @@ Markdown:
 | `:facts` | Named values; see [Facts](facts.md). |
 | `:principles` | Named principles that documents cite with `(principle "name")`, each as `("name" "url")`, where the URL is the principle's primary source. Every declared principle must be cited, and every citation must name a declared principle with the same spelling. |
 | `:unique-sentence-words` | When set, a sentence of at least this many words may appear in only one document; see [Checks](../reference/checks.md). |
+| `:max-sentence-words` | When set, no sentence may have more words than this; see [Checks](../reference/checks.md). |
+| `:similar-sentence-percent` | When set, an integer from 1 to 99: two documents may not hold sentences, each of at least `:unique-sentence-words` words, whose word trigrams overlap by this percentage or more; see [Checks](../reference/checks.md). Requires `:unique-sentence-words`. |
 | `:actions`, `:dimensions`, `:exhaustive` | The vocabulary of rules; see [Rules](rules.md). |
 | `:constraints`, `:exhaustive-kinds` | What documents must or must not contain; see [Constraints](constraints.md). |
 | `:targets` | The agents to write files for; see [Targets](targets.md). |
