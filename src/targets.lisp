@@ -158,9 +158,7 @@ limit it with :targets to claude-code targets"
                         for linked = (and link-target
                                           (find-document documents (car link-target) (cdr link-target)))
                         when (and linked (not (writes-p target linked)))
-                          collect (format nil "links to ~(~A~) ~S, which ~A does not write"
-                                          (car link-target) (cdr link-target)
-                                          (target-label target)))))))
+                          collect (remember-source-line (format nil "links to ~(~A~) ~S, which ~A does not write" (car link-target) (cdr link-target) (target-label target)) (source-line part)))))))
 
 (defun target-errors (documents project)
   "Problems with the project's targets and with what each target writes."
@@ -171,14 +169,12 @@ limit it with :targets to claude-code targets"
            for style = (target-output-style target)
            for document = (and style (find-document documents :output-style style))
            when (and style (null document))
-             collect (format nil "~@[~A: ~]~A names missing output style ~S" prefix
-                             (target-label target) style)
+             collect (format nil "~@[~A: ~]~A names missing output style ~S" (source-location prefix target) (target-label target) style)
            when (and document (not (writes-p target document)))
-             collect (format nil "~@[~A: ~]~A names output style ~S, whose :targets leaves it out"
-                             prefix (target-label target) style))
+             collect (format nil "~@[~A: ~]~A names output style ~S, whose :targets leaves it out" (source-location prefix target) (target-label target) style))
      (loop for document in documents
            append (mapcar (lambda (message)
-                            (format nil "~@[~A: ~]~A" (document-source-path document) message))
+                            (format nil "~@[~A: ~]~A" (source-location (document-source-path document) (if (source-line message) message document)) message))
                           (document-target-errors document documents targets)))
      (loop for target in targets
            for paths = (mapcar #'car (target-outputs target documents))

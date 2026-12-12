@@ -30,16 +30,13 @@
         when (ref-p part)
           append (let ((target (find-document documents (ref-kind part) (ref-id part))))
                    (if (null target)
-                       (list (format nil "ref to missing ~(~A~) ~S" (ref-kind part) (ref-id part)))
+                       (located-messages (list (format nil "ref to missing ~(~A~) ~S" (ref-kind part) (ref-id part))) part)
                        (let ((count (length (sections-titled target (ref-title part)))))
                          (cond ((= count 1) '())
                                ((zerop count)
-                                (list (format nil "ref to missing section ~S in ~A"
-                                              (ref-title part) (document-label target))))
+                                (located-messages (list (format nil "ref to missing section ~S in ~A" (ref-title part) (document-label target))) part))
                                (t
-                                (list (format nil "ref to section ~S is ambiguous: ~D sections in ~A"
-                                              (ref-title part) count
-                                              (document-label target))))))))))
+                                (located-messages (list (format nil "ref to section ~S is ambiguous: ~D sections in ~A" (ref-title part) count (document-label target))) part))))))))
 
 (defun limit-errors (document)
   (let* ((text (render-document document))
@@ -58,35 +55,27 @@
   (loop for part in (document-parts document)
         when (and (fact-ref-p part)
                   (not (assoc (fact-ref-name part) *facts* :test #'string=)))
-          collect (format nil "fact ~S is not defined in the project" (fact-ref-name part))))
+          collect (remember-source-line (format nil "fact ~S is not defined in the project" (fact-ref-name part)) (source-line part))))
 
 (defun unused-fact-errors (documents project)
   (when project
     (let ((used (loop for document in documents
                       append (loop for part in (document-parts document)
                                    when (fact-ref-p part) collect (fact-ref-name part)))))
-      (loop for (name) in (project-facts project)
-            unless (member name used :test #'string=)
-              collect (format nil "~@[~A: ~]fact ~S is not used by any document"
-                              (project-source-path project) name)))))
+      (loop for entry in (project-facts project) for name = (first entry) unless (member name used :test #'string=) collect (format nil "~@[~A: ~]fact ~S is not used by any document" (source-location (project-source-path project) entry) name)))))
 
 (defun principle-errors (document)
   (loop for part in (document-parts document)
         when (and (principle-ref-p part)
                   (not (assoc (principle-ref-name part) *principles* :test #'string=)))
-          collect (format nil "principle ~S is not declared in the project~@[; the declared name is ~S~]"
-                          (principle-ref-name part)
-                          (first (assoc (principle-ref-name part) *principles* :test #'string-equal)))))
+          collect (remember-source-line (format nil "principle ~S is not declared in the project~@[; the declared name is ~S~]" (principle-ref-name part) (first (assoc (principle-ref-name part) *principles* :test #'string-equal))) (source-line part))))
 
 (defun unused-principle-errors (documents project)
   (when project
     (let ((used (loop for document in documents
                       append (loop for part in (document-parts document)
                                    when (principle-ref-p part) collect (principle-ref-name part)))))
-      (loop for (name) in (project-principles project)
-            unless (member name used :test #'string=)
-              collect (format nil "~@[~A: ~]principle ~S is not cited by any document"
-                              (project-source-path project) name)))))
+      (loop for entry in (project-principles project) for name = (first entry) unless (member name used :test #'string=) collect (format nil "~@[~A: ~]principle ~S is not cited by any document" (source-location (project-source-path project) entry) name)))))
 
 (defun list-marker-end (line)
   "The position after the list marker that starts LINE, ignoring indentation, or NIL."
@@ -158,6 +147,88 @@ sentence are dropped."
                        result)
             :test #'string=)))
 
+(defun prose-fragments (document)
+  (let ((fragments '()))
+    (labels ((add (text object) (push (cons text object) fragments))
+             (boundary (object) (add (string #\Null) object))
+             (parts (items)
+               (dolist (item items)
+                 (typecase item
+                   (rule (parts (rule-body item)))
+                   (link (add "[" item) (parts (link-parts item))
+                         (add (format nil "](~A)" (let ((*document-path* (document-layout-path document))) (link-href item))) item))
+                   (t (add (render-parts (list item)) item)))))
+             (visit-block (item)
+               (typecase item
+                 (item-list (dolist (entry (item-list-items item))
+                              (boundary entry)
+                              (parts (list-item-parts entry))
+                              (dolist (child (list-item-blocks entry)) (visit-block child))))
+                 (t (boundary item))))
+             (body (items)
+               (dolist (item (body-blocks items))
+                 (boundary item)
+                 (if (listp item) (parts item) (visit-block item))))
+             (section (item)
+               (boundary item)
+               (add (section-title item) (section-title item))
+               (body (section-body item))
+               (dolist (child (section-children item)) (section child))))
+      (when (document-option document :title)
+        (add (document-option document :title) (document-option document :title)))
+      (body (document-preamble document))
+      (dolist (item (document-sections document)) (section item)))
+    (nreverse fragments)))
+(defun normalized-fragments (fragments)
+  (let ((characters (make-array 0 :element-type 'character :adjustable t :fill-pointer 0))
+        (origins (make-array 0 :adjustable t :fill-pointer 0))
+        (space nil))
+    (dolist (fragment fragments)
+      (loop for char across (car fragment)
+            do (if (member char '(#\Space #\Tab #\Newline #\Return))
+                   (setf space (cdr fragment))
+                   (progn
+                     (when (and space (plusp (length characters)))
+                       (vector-push-extend #\Space characters)
+                       (vector-push-extend space origins))
+                     (setf space nil)
+                     (vector-push-extend char characters)
+                     (vector-push-extend (cdr fragment) origins)))))
+    (values characters origins)))
+(defun positioned-sentences (text origins)
+  (let ((entries '()))
+    (labels ((segment (start end)
+               (let* ((raw (subseq text start end))
+                      (sentence (string-trim "\"'()“”‘’* " (normalized raw)))
+                      (first (position-if-not (lambda (char) (find char "\"'()“”‘’* ")) raw)))
+                 (when (and first (plusp (length sentence)))
+                   (push (cons sentence (aref origins (+ start first))) entries))))
+             (block-sentences (start end)
+               (let ((block (subseq text start end)) (begin 0) (length (- end start)))
+                 (loop for position from 0 below length
+                       when (find (char block position) ".?!")
+                         do (let ((finish (or (position-if-not
+                                               (lambda (char) (find char "\"')”’*`"))
+                                               block :start (1+ position))
+                                              length)))
+                              (when (and (not (abbreviation-before-p block (1+ position)))
+                                         (or (= finish length)
+                                             (and (char= (char block finish) #\Space)
+                                                  (< (1+ finish) length)
+                                                  (let ((next (char block (1+ finish))))
+                                                    (or (upper-case-p next) (find next "\"'(`*[“‘"))))))
+                                (segment (+ start begin) (+ start finish))
+                                (setf begin finish))))
+                 (when (< begin length) (segment (+ start begin) end)))))
+      (loop for start = 0 then (1+ end)
+            for end = (position #\Null text :start start)
+            do (block-sentences start (or end (length text)))
+            while end))
+    (nreverse entries)))
+(defun sentence-origin (document sentence)
+  (when (source-line document)
+    (multiple-value-bind (text origins) (normalized-fragments (prose-fragments document))
+      (cdr (find sentence (positioned-sentences text origins) :key #'car :test #'string= :from-end t)))))
 (defun document-sentences (document)
   "The distinct sentences of DOCUMENT's paragraphs, list items, and headings, normalized."
   (remove-duplicates (mapcan #'sentences (prose-blocks (render-document document :frontmatter nil)))
@@ -181,7 +252,7 @@ contain, which would drift apart when only one of them is edited."
               (if first
                   (push (format nil "~@[~A: ~]~A repeats a sentence of ~A: ~S; keep it in one ~
 document and refer to it from the other"
-                                (document-source-path document) (document-label document)
+                                (source-location (document-source-path document) (sentence-origin document sentence)) (document-label document)
                                 (document-label first) sentence)
                         errors)
                   (setf (gethash sentence owners) document)))))))
@@ -250,11 +321,7 @@ other lines continue one, which a numbered item interrupts only when it is numbe
 
 (defun item-errors (item place)
   (let ((text (render-parts (list-item-parts item))))
-    (append (if (search (format nil "~%~%") text)
-                (list (format nil "~A has a blank line, which would end the list" place))
-                (text-errors text place))
-            (loop for block in (list-item-blocks item)
-                  append (block-part-errors block place)))))
+    (located-messages (append (if (search (format nil "~%~%") text) (list (format nil "~A has a blank line, which would end the list" place)) (text-errors text place)) (loop for block in (list-item-blocks item) append (block-part-errors block place))) item)))
 
 (defun block-part-errors (block place)
   (etypecase block
@@ -265,10 +332,7 @@ other lines continue one, which a numbered item interrupts only when it is numbe
     (code-block
      (block-error (code-block-text block) (format nil "~A, code block" place)))
     (table
-     (loop for cell in (append (table-columns block) (reduce #'append (table-rows block)))
-           for text = (render-parts cell)
-           unless (notany #'line-break-or-control-p text)
-             collect (format nil "~A: table cell ~S is not one line" place text)))
+     (located-messages (loop for cell in (append (table-columns block) (reduce #'append (table-rows block))) for text = (render-parts cell) unless (notany #'line-break-or-control-p text) collect (format nil "~A: table cell ~S is not one line" place text)) block))
     (glossary '())))
 
 (defun body-errors (parts place)
@@ -282,10 +346,9 @@ other lines continue one, which a numbered item interrupts only when it is numbe
   (loop for (section . rest) on sections
         append (append
                 (when (> level 6)
-                  (list (format nil "section ~S is a level-~D heading; Markdown stops at 6"
-                                (section-title section) level)))
+                  (located-messages (list (format nil "section ~S is a level-~D heading; Markdown stops at 6" (section-title section) level)) section))
                 (when (find (section-title section) rest :key #'section-title :test #'string=)
-                  (list (format nil "two sibling sections are titled ~S" (section-title section))))
+                  (located-messages (list (format nil "two sibling sections are titled ~S" (section-title section))) section))
                 (section-errors (section-children section) (1+ level)))))
 
 (defun block-errors (document)
@@ -294,9 +357,7 @@ other lines continue one, which a numbered item interrupts only when it is numbe
     (walk-sections (lambda (section)
                      (when (section-body section)
                        (setf errors (append errors
-                                            (body-errors (section-body section)
-                                                         (format nil "section ~S"
-                                                                 (section-title section)))))))
+                                            (located-messages (body-errors (section-body section) (format nil "section ~S" (section-title section))) section)))))
                    (document-sections document))
     (append errors (section-errors (document-sections document) 2))))
 
@@ -304,8 +365,7 @@ other lines continue one, which a numbered item interrupts only when it is numbe
   (loop for part in (document-parts document)
         when (and (link-p part) (consp (link-target part))
                   (not (find-document documents (car (link-target part)) (cdr (link-target part)))))
-          collect (format nil "link to missing ~(~A~) ~S"
-                          (car (link-target part)) (cdr (link-target part)))))
+          collect (remember-source-line (format nil "link to missing ~(~A~) ~S" (car (link-target part)) (cdr (link-target part))) (source-line part))))
 
 (defun shell-position-errors (document)
   "Shell substitutions that follow other text without a space, which Claude Code leaves as text."
@@ -329,8 +389,7 @@ it" shell))))
 
 (defun located-messages (messages object)
   (let ((line (source-line object)))
-    (dolist (message messages messages)
-      (remember-source-line message line))))
+    (dolist (message messages messages) (unless (source-line message) (remember-source-line message line)))))
 
 (defun document-errors (document documents targets titles)
   (append
@@ -434,22 +493,18 @@ document or one that no longer contains PHRASE. TEXTS are the documents' normali
        (loop for document in documents
              for text in texts
              when (and (not (excepted-p document)) (contains-p text))
-               collect (format nil "~@[~A: ~]~A contains the forbidden phrase ~S~@[: ~A~]"
-                               prefix (document-label document) (forbidden-phrase-text phrase)
-                               (forbidden-phrase-reason phrase)))
+               collect (format nil "~@[~A: ~]~A contains the forbidden phrase ~S~@[: ~A~]" (source-location prefix phrase) (document-label document) (forbidden-phrase-text phrase) (forbidden-phrase-reason phrase)))
        (loop for (kind id) in exceptions
              for position = (position-if (lambda (document)
                                            (and (eq (document-kind document) kind)
                                                 (string= (document-id document) id)))
                                          documents)
              if (null position)
-               collect (format nil "~@[~A: ~]the forbidden phrase ~S excepts missing ~(~A~) ~S"
-                               prefix (forbidden-phrase-text phrase) kind id)
+               collect (format nil "~@[~A: ~]the forbidden phrase ~S excepts missing ~(~A~) ~S" (source-location prefix phrase) (forbidden-phrase-text phrase) kind id)
              else
                unless (contains-p (nth position texts))
                  collect (format nil "~@[~A: ~]the forbidden phrase ~S excepts ~A, which no longer ~
-contains it; remove the exception" prefix (forbidden-phrase-text phrase)
-                                 (document-label (nth position documents))))))))
+contains it; remove the exception" (source-location prefix phrase) (forbidden-phrase-text phrase) (document-label (nth position documents))))))))
 
 (defun validate (documents &optional project)
   "Every problem in DOCUMENTS and PROJECT as a list of messages, each prefixed with the source

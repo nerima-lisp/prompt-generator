@@ -118,25 +118,24 @@ cannot hold together, and kinds that :exhaustive-kinds leaves uncovered."
     (append
      (loop for (constraint . rest) on constraints
            when (find (constraint-id constraint) rest :key #'constraint-id :test #'string=)
-             collect (format nil "~@[~A: ~]constraint ~S is declared twice" prefix
-                             (constraint-id constraint)))
+             collect (format nil "~@[~A: ~]constraint ~S is declared twice" (source-location prefix constraint) (constraint-id constraint)))
      (loop for constraint in constraints
            append (mapcar (lambda (message)
-                            (format nil "~@[~A: ~]constraint ~S ~A" prefix (constraint-id constraint) message))
+                            (format nil "~@[~A: ~]constraint ~S ~A" (source-location prefix constraint) (constraint-id constraint) message))
                           (declaration-errors constraint)))
      (loop for (a . rest) on constraints
            append (loop for b in rest
                         for conflict = (and (scopes-overlap-p a b) (constraint-conflict a b))
                         when conflict
                           collect (format nil "~@[~A: ~]constraints ~S and ~S cannot both hold: one ~
-~A, and both apply to some document" prefix (constraint-id a) (constraint-id b) conflict)))
+~A, and both apply to some document" (source-location prefix b) (constraint-id a) (constraint-id b) conflict)))
      (loop for kind in (project-exhaustive-kinds project)
            unless (find-if (lambda (constraint)
                              (and (member kind (constraint-kinds constraint))
                                   (null (constraint-ids constraint))))
                            constraints)
              collect (format nil "~@[~A: ~]:exhaustive-kinds lists ~(~S~), but no constraint covers ~
-every ~(~A~)" prefix kind kind)))))
+every ~(~A~)" (source-location prefix project) kind kind)))))
 
 (defun path-value (entries path)
   "The value at PATH in the frontmatter ENTRIES, and whether it is present."
@@ -150,9 +149,7 @@ every ~(~A~)" prefix kind kind)))))
   (mapcar #'section-title (document-sections document)))
 
 (defun violation (constraint document project control &rest arguments)
-  (format nil "~@[~A: ~]~A ~? (~A: ~A)" (document-source-path document)
-          (document-label document) control arguments
-          (constraint-label constraint project) (constraint-reason constraint)))
+  (format nil "~@[~A: ~]~A ~? (~A: ~A)" (source-location (document-source-path document) document) (document-label document) control arguments (constraint-label constraint project) (constraint-reason constraint)))
 
 (defun document-violations (constraint document project)
   (let ((subject (constraint-subject constraint))

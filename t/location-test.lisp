@@ -9,6 +9,41 @@
 (defun location-error (text &optional (path "agents/a.lisp"))
   (handler-case (progn (location-source text path) nil)
     (source-error (condition) (princ-to-string condition))))
+(describe "additional validation locations"
+  (it "reports a missing fact reference"
+    (let* ((document (location-source (format nil "(agent \"a\" :description \"A.\"~%~%(fact \"missing\"))") "agents/a.lisp"))
+           (problem (find-if (lambda (message) (search "fact \"missing\" is not defined" message)) (validate (list document)))))
+      (expect problem :to-equal "agents/a.lisp:3: fact \"missing\" is not defined in the project")))
+  (it "reports an undeclared label form"
+    (let* ((document (location-source (format nil "(agent \"a\" :description \"A.\"~%~%(label \"missing\" \"value\"))") "agents/a.lisp"))
+           (problem (find-if (lambda (message) (search "uses undeclared label set" message)) (validate (list document)))))
+      (expect problem :to-equal "agents/a.lisp:3: agent \"a\" uses undeclared label set \"missing\"")))
+  (it "reports a rule with an undeclared action"
+    (let* ((document (location-source (format nil "(agent \"a\" :description \"A.\"~%~%(rule \"r\" :action :missing :verdict :allow \"Text.\"))") "agents/a.lisp"))
+           (problem (find-if (lambda (message) (search "names unknown action" message)) (validate (list document)))))
+      (expect (uiop:string-prefix-p "agents/a.lisp:3: rule \"r\" " problem) :to-be-truthy)))
+  (it "reports a constraint violation at the document"
+    (let* ((project (location-source "(project :constraints ((constraint \"c\" :kinds (:agent) :verdict :require :subject (:section \"Use\") \"Why.\")))" "project.lisp"))
+           (document (location-source (format nil "~%~%(agent \"a\" :description \"A.\")") "agents/a.lisp"))
+           (problem (find-if (lambda (message) (search "lacks section" message)) (validate (list document) project))))
+      (expect (uiop:string-prefix-p "agents/a.lisp:3: " problem) :to-be-truthy))))
+(describe "validation locations"
+  (it "reports the missing ref form"
+    (let* ((document (location-source (format nil "(agent \"a\" :description \"A.\"~%~%(ref :agent \"missing\" \"S\"))") "agents/a.lisp"))
+           (problem (find-if (lambda (message) (search "ref to missing" message)) (validate (list document)))))
+      (expect problem :to-equal "agents/a.lisp:3: ref to missing agent \"missing\"")))
+  (it "reports the missing link form"
+    (let* ((document (location-source (format nil "(agent \"a\" :description \"A.\"~%~%(link (:agent \"missing\") \"text\"))") "agents/a.lisp"))
+           (problem (find-if (lambda (message) (search "link to missing" message)) (validate (list document)))))
+      (expect problem :to-equal "agents/a.lisp:3: link to missing agent \"missing\"")))
+  (it "reports the unused fact entry"
+    (let* ((project (location-source (format nil "(project :facts (~%~%(\"f\" \"value\")))") "project.lisp"))
+           (problem (find-if (lambda (message) (search "not used by any document" message)) (validate nil project))))
+      (expect problem :to-equal "project.lisp:3: fact \"f\" is not used by any document")))
+  (it "reports the text where a plain section mention begins"
+    (let* ((document (location-source (format nil "(agent \"a\" :description \"A.\"~%~%\"See \\\"Example\\\".\"~%(section \"Example\" \"Text.\"))") "agents/a.lisp"))
+           (problem (find-if (lambda (message) (search "names section" message)) (validate (list document)))))
+      (expect (uiop:string-prefix-p "agents/a.lisp:3: " problem) :to-be-truthy))))
 
 (describe "source locations"
   (it-each ((1) (2) (3) (4))
@@ -68,4 +103,10 @@
                   (format nil "(agent \"a\" :description \"A.\"~% (section \"S\"~%  (ref :agent \"bad\")))"))
       (let ((out (make-string-output-stream)) (err (make-string-output-stream)))
         (expect (run (list "generate" (namestring root) (namestring root)) :stdout out :stderr err) :to-be 1)
-        (expect (uiop:string-prefix-p "agents/a.lisp:3: " (get-output-stream-string err)) :to-be-truthy)))))
+        (expect (uiop:string-prefix-p "agents/a.lisp:3: " (get-output-stream-string err)) :to-be-truthy)))) (it "reports the outer fact reference for a repeated sentence"
+  (let* ((project (location-source "(project :unique-sentence-words 2 :facts ((\"f\" \"A shared sentence.\")))" "project.lisp"))
+         (first (location-source (format nil "(agent \"a\" :description \"A.\"~%~%(fact \"f\"))") "agents/a.lisp"))
+         (second (location-source (format nil "(agent \"b\" :description \"B.\"~%~%(fact \"f\")~% \" Other a shared sentence.\")") "agents/b.lisp"))
+         (problem (find-if (lambda (message) (search "repeats a sentence" message))
+                           (validate (list first second) project))))
+    (expect problem :to-equal "agents/b.lisp:3: agent \"b\" repeats a sentence of agent \"a\": \"a shared sentence.\"; keep it in one document and refer to it from the other"))))

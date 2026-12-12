@@ -1,6 +1,6 @@
 # Checks
 
-Every check runs before any file is written. Each problem names the source file it concerns.
+Every check runs before any file is written. Each source problem names its file and, when known, the line of the relevant form or text. Text expanded from a fact points to the fact reference in the document.
 
 ## Reading
 

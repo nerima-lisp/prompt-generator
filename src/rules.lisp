@@ -17,8 +17,7 @@
   (format nil "~S~@[ in ~A~]" (entry-id entry) (document-source-path (cdr entry))))
 
 (defun rule-message (entry control &rest arguments)
-  (format nil "~@[~A: ~]rule ~S ~?" (document-source-path (cdr entry)) (entry-id entry)
-          control arguments))
+  (format nil "~@[~A: ~]rule ~S ~?" (source-location (document-source-path (cdr entry)) (car entry)) (entry-id entry) control arguments))
 
 (defun condition-errors (conditions project)
   "Messages for the dimensions and values in CONDITIONS that PROJECT does not declare."
@@ -78,8 +77,7 @@ otherwise admit no situation and silently require nothing."
                             (key (sort (copy-list cycle) #'string<)))
                        (unless (member key reported :test #'equal)
                          (push key reported)
-                         (push (format nil "~@[~A: ~]overrides form a cycle: ~{~S~^, ~}"
-                                       (document-source-path (cdr entry)) cycle)
+                         (push (format nil "~@[~A: ~]overrides form a cycle: ~{~S~^, ~}" (source-location (document-source-path (cdr entry)) (car entry)) cycle)
                                errors)))
                      (dolist (id (rule-overrides (car entry)))
                        (let ((target (find id entries :key #'entry-id :test #'string=)))
@@ -146,11 +144,8 @@ rule reaches."
                    (unless (or (eq (rule-verdict (car a)) (rule-verdict (car b)))
                                (member (cons a b) reported :test #'equal))
                      (push (cons a b) reported)
-                     (push (format nil "rules ~A (~(~A~)) and ~A (~(~A~)) disagree on ~S ~A; give ~
-the one that should win :overrides"
-                                   (entry-label a) (rule-verdict (car a))
-                                   (entry-label b) (rule-verdict (car b))
-                                   action (situation-text situation))
+                     (push (format nil "~@[~A: ~]rules ~A (~(~A~)) and ~A (~(~A~)) disagree on ~S ~A; give ~
+the one that should win :overrides" (source-location (document-source-path (cdr b)) (car b)) (entry-label a) (rule-verdict (car a)) (entry-label b) (rule-verdict (car b)) action (situation-text situation))
                            errors))))))
     (append (nreverse errors)
             (idle-rule-errors (remove-if-not (lambda (win) (member (car win) applied)) wins)))))
@@ -194,6 +189,5 @@ remove it or refer to that rule~:[~;, moving its :overrides to the rule that sta
      (scope-errors project)
      (loop for action in (project-actions project)
            unless (find action entries :key (lambda (entry) (rule-action (car entry))))
-             collect (format nil "~@[~A: ~]action ~S is not used by any rule"
-                             (project-source-path project) action)
+             collect (format nil "~@[~A: ~]action ~S is not used by any rule" (source-location (project-source-path project) (project-actions project)) action)
            append (action-errors action entries project)))))

@@ -77,9 +77,64 @@ reduced to one space. Line breaks are kept, so that text either side of a form n
                         (setf space nil)
                         (write-char (if (char= char #\’) #\' (char-downcase char)) out)))))))
 
+(defvar *text-origins* (make-hash-table :test #'eq :weakness :key :synchronized t))
+(defvar *text-parts* (make-hash-table :test #'eq :weakness :key :synchronized t))
+(defun positioned-run-text (parts)
+  (let* ((raw (with-output-to-string (out)
+                (dolist (part parts)
+                  (if (stringp part) (write-string part out) (write-char #\Newline out)))))
+         (raw-origins (make-array (length raw)))
+         (clean (make-array 0 :element-type 'character :adjustable t :fill-pointer 0))
+         (origins (make-array 0 :adjustable t :fill-pointer 0))
+         (offset 0))
+    (dolist (part parts)
+      (let ((length (if (stringp part) (length part) 1)))
+        (fill raw-origins part :start offset :end (+ offset length))
+        (incf offset length)))
+    (labels ((put (char index)
+               (vector-push-extend char clean)
+               (vector-push-extend (aref raw-origins index) origins)))
+      (loop with index = 0
+            while (< index (length raw))
+            do (if (char= (char raw index) #\`)
+                   (let* ((end (or (position #\` raw :start index :test-not #'char=) (length raw)))
+                          (fence (subseq raw index end))
+                          (close (loop for start = (search fence raw :start2 end)
+                                       then (search fence raw :start2 (1+ start))
+                                       while start
+                                       when (let ((after (+ start (length fence))))
+                                              (or (= after (length raw)) (char/= (char raw after) #\`)))
+                                         return start)))
+                     (if close
+                         (progn (put #\Space index) (setf index (+ close (length fence))))
+                         (loop while (< index end) do (put (char raw index) index) (incf index))))
+                   (progn (put (char raw index) index) (incf index)))))
+    (let ((text (make-array 0 :element-type 'character :adjustable t :fill-pointer 0))
+          (mapped (make-array 0 :adjustable t :fill-pointer 0))
+          (space nil))
+      (loop for char across clean
+            for origin across origins
+            do (cond ((member char '(#\Space #\Tab #\Return)) (setf space origin))
+                     (t (when (and space (char/= char #\Newline))
+                          (vector-push-extend #\Space text) (vector-push-extend space mapped))
+                        (setf space nil)
+                        (vector-push-extend (if (char= char #\’) #\' (char-downcase char)) text)
+                        (vector-push-extend origin mapped))))
+      (setf (gethash text *text-origins*) mapped)
+      text)))
+(defun text-origin (text position)
+  (let* ((parts (gethash text *text-parts*))
+         (positioned (and parts (positioned-run-text parts)))
+         (origins (and positioned (gethash positioned *text-origins*))))
+    (when (and origins (< position (length origins)))
+      (aref origins position))))
 (defun plain-texts (document)
   "The plain text of each inline run of DOCUMENT, normalized as RUN-TEXT does."
-  (mapcar #'run-text (inline-runs document)))
+  (mapcar (lambda (parts)
+            (let ((text (run-text parts)))
+              (setf (gethash text *text-parts*) parts)
+              text))
+          (inline-runs document)))
 
 (defun whole-word-positions (phrase text)
   "The start of each occurrence of PHRASE in TEXT that no word character directly precedes or
@@ -149,13 +204,14 @@ writes bare, in its plain text."
                    (loop for (start end) in (quoted-spans text)
                          for entries = (gethash (normalized (subseq text (1+ start) (1- end))) index)
                          when entries
-                           do (push (mention-message (mention-target document entries))
+                           do (push (remember-source-line (mention-message (mention-target document entries))
+                                                          (source-line (text-origin text start)))
                                     errors)
                               (fill remaining #\Space :start start :end end))
                    (loop for (key . entries) in bare
                          do (dolist (position (whole-word-positions key remaining))
-                              (declare (ignore position))
-                              (push (mention-message (mention-target document entries))
+                              (push (remember-source-line (mention-message (mention-target document entries))
+                                                          (source-line (text-origin text position)))
                                     errors)))
                    (nreverse errors)))))
 
@@ -203,7 +259,7 @@ writes bare, in its plain text."
                        append (let ((error (ref-name-error (substitute #\Space #\Newline
                                                                        (normalized-keeping-breaks before))
                                                            part documents)))
-                                (and error (list error))))))
+                                (and error (located-messages (list error) before))))))
 
 ;;; Sentence checks over the rendered prose, split and counted as :unique-sentence-words does.
 
@@ -217,7 +273,7 @@ writes bare, in its plain text."
                          when (> count limit)
                            collect (format nil "~@[~A: ~]~A has a sentence of ~D words, over ~
 :max-sentence-words ~D: \"~{~A~^ ~}~:[~; ...~]\""
-                                           (document-source-path document)
+                                           (source-location (document-source-path document) (sentence-origin document sentence))
                                            (document-label document) count limit
                                            (subseq (uiop:split-string sentence :separator " ")
                                                    0 (min count 12))
@@ -268,7 +324,7 @@ least :unique-sentence-words words, whose sets of word trigrams A and B have
                               (>= (* 100 common) (* percent union)))
                       do (push (format nil "~@[~A: ~]~A has a sentence ~D% similar to one in ~A, ~
 over :similar-sentence-percent ~D: ~S and ~S; keep it in one document and refer to it from the other"
-                                       (document-source-path other) (document-label other)
+                                       (source-location (document-source-path other) (sentence-origin other other-sentence)) (document-label other)
                                        (floor (* 100 common) union) (document-label document)
                                        percent other-sentence sentence)
                                errors)))))))))
@@ -286,18 +342,8 @@ whose text is not a label of their set, and the GLOSSARY forms of a set without 
                      (glossary (glossary-set part)))
         for set = (and name (find name sets :key #'label-set-name :test #'string=))
         when name
-          append (cond ((null set)
-                        (list (format nil "~A uses undeclared label set ~S"
-                                      (document-label document) name)))
-                       ((and (label-use-p part)
-                             (not (member (label-use-text part) (label-set-labels set)
-                                          :test #'string-equal)))
-                        (list (format nil "~A writes ~S, which is not a label of the set ~S; its ~
-labels are ~{~S~^, ~}" (document-label document) (label-use-text part) name
-                                      (label-set-labels set))))
-                       ((and (glossary-p part) (null (label-set-definitions set)))
-                        (list (format nil "~A has (glossary ~S), but the set has no :definitions"
-                                      (document-label document) name))))))
+          append (located-messages (cond ((null set) (list (format nil "~A uses undeclared label set ~S" (document-label document) name))) ((and (label-use-p part) (not (member (label-use-text part) (label-set-labels set) :test #'string-equal))) (list (format nil "~A writes ~S, which is not a label of the set ~S; its ~
+labels are ~{~S~^, ~}" (document-label document) (label-use-text part) name (label-set-labels set)))) ((and (glossary-p part) (null (label-set-definitions set))) (list (format nil "~A has (glossary ~S), but the set has no :definitions" (document-label document) name)))) part)))
 
 (defun shared-labels (sets)
   "Each label, normalized, that two or more of SETS hold, with the names of those sets."
@@ -316,17 +362,20 @@ each occurrence."
   (loop for text in (plain-texts document)
         append (append
                 (loop for (label . names) in shared
-                      append (loop repeat (length (whole-word-positions label text))
-                                   collect (format nil "~A writes ~S in plain text, a label of the ~
+                      append (loop for position in (whole-word-positions label text)
+                                   collect (remember-source-line
+                                            (format nil "~A writes ~S in plain text, a label of the ~
 sets ~{~S~^ and ~}; write (label \"<set>\" ~S) for the one it means, or reword it"
-                                                   (document-label document) label names label)))
+                                                    (document-label document) label names label)
+                                            (source-line (text-origin text position)))))
                 (loop for set in sets
                       append (loop for (alias reason) in (label-set-avoid set)
-                                   append (loop repeat (length (whole-word-positions
-                                                                (normalized alias) text))
-                                                collect (format nil "~A writes ~S, which label set ~S ~
+                                   append (loop for position in (whole-word-positions (normalized alias) text)
+                                                collect (remember-source-line
+                                                         (format nil "~A writes ~S, which label set ~S ~
 avoids: ~A; use ~{~S~^ or ~}" (document-label document) alias (label-set-name set) reason
-                                                                (label-set-labels set))))))))
+                                                                 (label-set-labels set))
+                                                         (source-line (text-origin text position)))))))))
 
 (defun label-set-errors (documents project)
   (let ((sets (and project (project-label-sets project)))
@@ -334,7 +383,7 @@ avoids: ~A; use ~{~S~^ or ~}" (document-label document) alias (label-set-name se
     (append
      (loop for document in documents
            append (mapcar (lambda (message)
-                            (format nil "~@[~A: ~]~A" (document-source-path document) message))
+                            (format nil "~@[~A: ~]~A" (source-location (document-source-path document) message) message))
                           (append (label-set-form-errors document sets)
                                   (when sets
                                     (plain-label-errors document sets (shared-labels sets))))))
@@ -348,9 +397,9 @@ avoids: ~A; use ~{~S~^ or ~}" (document-label document) alias (label-set-name se
                                                              (glossary (glossary-set part))))
                                             collect part))
            when (null forms)
-             collect (format nil "~@[~A: ~]label set ~S is not used by any document" prefix name)
+             collect (format nil "~@[~A: ~]label set ~S is not used by any document" (source-location prefix set) name)
            when (and (label-set-definitions set)
                      (/= 1 (count-if #'glossary-p forms)))
              collect (format nil "~@[~A: ~]label set ~S has definitions, so exactly one ~
-(glossary ~S) must render them; found ~D" prefix name name (count-if #'glossary-p forms))))))
+(glossary ~S) must render them; found ~D" (source-location prefix set) name name (count-if #'glossary-p forms))))))
 
