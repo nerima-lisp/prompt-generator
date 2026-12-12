@@ -48,6 +48,7 @@ nav:
       - Targets: guide/targets.md
       - Claude Code files: guide/claude-code.md
       - Facts: guide/facts.md
+      - Label sets: guide/label-sets.md
       - Rules: guide/rules.md
       - Constraints: guide/constraints.md
       - Workflow: guide/workflow.md

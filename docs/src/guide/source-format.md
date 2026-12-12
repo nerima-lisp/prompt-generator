@@ -97,6 +97,8 @@ Consecutive inline parts are concatenated without separators and form one text b
 - `(fact "name")` renders a project fact; see [Facts](facts.md).
 - `(principle "name")` renders a principle the project declares under `:principles` as a link to
   its source. The name is one line without `[` or `]`.
+- `(label "set" "text")` renders `text` as written, and `(labels "set")` renders the labels of a
+  label set as `a, b, or c`; see [Label sets](label-sets.md).
 - `(link "https://example.com" text ...)` renders `[text](https://example.com)`. The URL must be
   http or https, without spaces, backslashes, or unbalanced parentheses.
 - `(link (:reference "review/tests") text ...)` links to another document. The generator writes
@@ -158,6 +160,8 @@ Before writing:
   is three backticks, or one more than the longest run of backticks in the code.
 - `(shell-block "node --version")` is a code block whose commands Claude Code runs in a skill or
   command; see [Claude Code files](claude-code.md#substitutions).
+- `(glossary "set")` renders each label of a label set with its definition, as an unordered list;
+  see [Label sets](label-sets.md).
 - `(table :columns (cell ...) (row cell ...) ...)` is a table. Every row has one cell per column.
   A cell is one inline part, or `(cell part ...)` for several, and renders on one line with `|`
   escaped.
@@ -187,6 +191,7 @@ Markdown:
 | `:unique-sentence-words` | When set, a sentence of at least this many words may appear in only one document; see [Checks](../reference/checks.md). |
 | `:max-sentence-words` | When set, no sentence may have more words than this; see [Checks](../reference/checks.md). |
 | `:similar-sentence-percent` | When set, an integer from 1 to 99: two documents may not hold sentences, each of at least `:unique-sentence-words` words, whose word trigrams overlap by this percentage or more; see [Checks](../reference/checks.md). Requires `:unique-sentence-words`. |
+| `:label-sets` | Named sets of labels, such as statuses or severities; see [Label sets](label-sets.md). |
 | `:actions`, `:dimensions`, `:exhaustive` | The vocabulary of rules; see [Rules](rules.md). |
 | `:constraints`, `:exhaustive-kinds` | What documents must or must not contain; see [Constraints](constraints.md). |
 | `:targets` | The agents to write files for; see [Targets](targets.md). |

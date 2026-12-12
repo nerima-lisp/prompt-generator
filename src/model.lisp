@@ -40,6 +40,15 @@
   (overrides '() :type list :read-only t)
   (body '() :type list :read-only t))
 
+(defstruct (label-use (:constructor make-label-use (set text)))
+  "TEXT, one of the labels of the label set named SET, which renders as written."
+  (set "" :type string :read-only t)
+  (text "" :type string :read-only t))
+
+(defstruct (label-list (:constructor make-label-list (set)))
+  "The labels of the label set named SET, rendered in declaration order as \"a, b, or c\"."
+  (set "" :type string :read-only t))
+
 (defstruct (link (:constructor make-link (target parts)))
   ;; TARGET is a URL string, or (kind . id) for another document.
   (target nil :read-only t)
@@ -66,6 +75,10 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
   (language nil :type (or null string) :read-only t)
   (text "" :type string :read-only t))
 
+(defstruct (glossary (:constructor make-glossary (set)))
+  "A block that renders each label of the label set named SET with its definition, as a list."
+  (set "" :type string :read-only t))
+
 (defstruct (table (:constructor make-table (columns rows)))
   ;; COLUMNS is a list of cells and ROWS a list of lists of cells; a cell is a list of inline parts.
   (columns '() :type list :read-only t)
@@ -80,7 +93,12 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
         finally (return longest)))
 
 (defun block-part-p (part)
-  (or (item-list-p part) (code-block-p part) (table-p part)))
+  (or (item-list-p part) (code-block-p part) (table-p part) (glossary-p part)))
+
+(defun list-kind (part)
+  ":ol or :ul for a block that renders as that kind of Markdown list, or NIL."
+  (cond ((item-list-p part) (if (item-list-ordered part) :ol :ul))
+        ((glossary-p part) :ul)))
 
 (defun part-children (part)
   "The parts nested directly inside PART."
@@ -122,7 +140,7 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
 (defstruct (project (:constructor make-project
                         (&key description-budget facts principles actions exhaustive dimensions
                            required-phrases forbidden-phrases unique-sentence-words
-                           max-sentence-words similar-sentence-percent constraints
+                           max-sentence-words similar-sentence-percent label-sets constraints
                            exhaustive-kinds targets source-path)))
   (description-budget nil :type (or null (integer 0)) :read-only t)
   (facts '() :type list :read-only t)
@@ -138,10 +156,20 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
   (unique-sentence-words nil :type (or null (integer 1)) :read-only t)
   (max-sentence-words nil :type (or null (integer 1)) :read-only t)
   (similar-sentence-percent nil :type (or null (integer 1 99)) :read-only t)
+  (label-sets '() :type list :read-only t)
   (constraints '() :type list :read-only t)
   (exhaustive-kinds '() :type list :read-only t)
   (targets '() :type list :read-only t)
   (source-path nil :read-only t))
+
+(defstruct (label-set (:constructor make-label-set (name labels definitions avoid)))
+  "A named set of labels that documents use with LABEL, LABELS, and GLOSSARY. DEFINITIONS is a
+list of (label definition) entries, and AVOID a list of (alias reason) entries for words the
+documents must not use in place of the labels."
+  (name "" :type string :read-only t)
+  (labels '() :type list :read-only t)
+  (definitions '() :type list :read-only t)
+  (avoid '() :type list :read-only t))
 
 (defstruct (forbidden-phrase (:constructor make-forbidden-phrase (text &optional reason exceptions)))
   "A phrase no generated document may contain, except the documents EXCEPTIONS lists as
@@ -163,6 +191,22 @@ style whose body a format without output styles appends to its instruction file.
 
 (defvar *principles* '()
   "The project's principles while rendering: a list of (name url) entries.")
+
+(defvar *label-sets* '()
+  "The project's label sets while rendering.")
+
+(defmacro with-project-values ((project) &body body)
+  "Run BODY with the facts, principles, and label sets of PROJECT, which may be NIL, bound for
+rendering."
+  (let ((name (gensym "PROJECT")))
+    `(let* ((,name ,project)
+            (*facts* (and ,name (project-facts ,name)))
+            (*principles* (and ,name (project-principles ,name)))
+            (*label-sets* (and ,name (project-label-sets ,name))))
+       ,@body)))
+
+(defun find-label-set (name)
+  (find name *label-sets* :key #'label-set-name :test #'string=))
 
 (defparameter *kinds*
   '((:instructions :required () :optional ())

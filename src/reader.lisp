@@ -113,11 +113,31 @@ dimension once" id))
         ((operator-name-p item "PRINCIPLE") (parse-principle-ref path item))
         ((operator-name-p item "RULE") (parse-rule path item))
         ((operator-name-p item "LINK") (parse-link path item))
+        ((operator-name-p item "LABEL") (parse-label-use path item))
+        ((operator-name-p item "LABELS") (parse-label-list path item))
         ((operator-name-p item "ARGUMENT") (parse-argument path item))
         ((operator-name-p item "VARIABLE") (parse-variable path item))
         ((operator-name-p item "SHELL") (parse-shell path item))
         ((operator-name-p item "IMPORT") (parse-import path item))
         (t nil)))
+
+(defun parse-label-use (path form)
+  (destructuring-bind (&optional set text &rest extra) (rest form)
+    (unless (and (one-line-text-p set) (one-line-text-p text) (null extra))
+      (source-fail path "malformed label ~S; expected (label \"<label set>\" \"<label>\")" form))
+    (make-label-use set text)))
+
+(defun parse-label-list (path form)
+  (destructuring-bind (&optional set &rest extra) (rest form)
+    (unless (and (one-line-text-p set) (null extra))
+      (source-fail path "malformed labels ~S; expected (labels \"<label set>\")" form))
+    (make-label-list set)))
+
+(defun parse-glossary (path form)
+  (destructuring-bind (&optional set &rest extra) (rest form)
+    (unless (and (one-line-text-p set) (null extra))
+      (source-fail path "malformed glossary ~S; expected (glossary \"<label set>\")" form))
+    (make-glossary set)))
 
 (defun parse-argument (path form)
   (destructuring-bind (&optional value &rest extra) (rest form)
@@ -241,10 +261,10 @@ nested blocks."
                 for block in blocks
                 do (when (and (item-list-p block) (item-list-ordered block)
                               (/= (item-list-start block) 1)
-                              (or (eq previous :text) (item-list-p previous)))
+                              (or (eq previous :text) (list-kind previous)))
                      (source-fail path "list item ~S has an ol that does not start at 1 after text or a ~
 list; Markdown reads it as text of the line above" item))
-                   (when (and (table-p block) (or (table-p previous) (item-list-p previous)))
+                   (when (and (table-p block) (or (table-p previous) (list-kind previous)))
                      (source-fail path "list item ~S has a table directly after a ~:[list~;table~], which ~
 Markdown would join without a blank line between them" item (table-p previous))))
           (make-list-item inline blocks)))
@@ -270,10 +290,11 @@ Markdown would join without a blank line between them" item (table-p previous)))
         ((operator-name-p item "CODE-BLOCK") (parse-code-block path item))
         ((operator-name-p item "SHELL-BLOCK") (parse-shell-block path item))
         ((operator-name-p item "TABLE") (parse-table path item))
+        ((operator-name-p item "GLOSSARY") (parse-glossary path item))
         (t nil)))
 
 (defun same-kind-lists-p (a b)
-  (and (item-list-p a) (item-list-p b) (eq (item-list-ordered a) (item-list-ordered b))))
+  (and (list-kind a) (eq (list-kind a) (list-kind b))))
 
 (defun parse-body (path items)
   "Split ITEMS into parts followed by sections. Text after a section would belong to that
@@ -384,6 +405,52 @@ its source" entry))
 (defun phrase-p (value)
   (and (stringp value) (notevery (lambda (char) (member char '(#\Space #\Tab #\Newline #\Return))) value)))
 
+(defun parse-label-sets (path entries)
+  (unless (listp entries)
+    (source-fail path ":label-sets needs a list of (\"name\" (\"label\" ...) ...) entries"))
+  (let ((sets (mapcar (lambda (entry) (parse-label-set path entry)) entries)))
+    (loop for (set . rest) on sets
+          when (find (label-set-name set) rest :key #'label-set-name :test #'string=)
+            do (source-fail path "label set ~S is declared twice" (label-set-name set)))
+    sets))
+
+(defun parse-label-set (path entry)
+  "(\"name\" (\"label\" ...) :definitions ((\"label\" \"definition\") ...) :avoid ((\"alias\" \"reason\") ...))"
+  (destructuring-bind (&optional name labels &rest options) (uiop:ensure-list entry)
+    (unless (and (one-line-text-p name) (consp labels) (every #'one-line-text-p labels))
+      (source-fail path "label set ~S needs a one-line name and a list of one-line labels, as in ~
+(\"name\" (\"label\" ...) :definitions ((\"label\" \"definition\") ...) :avoid ((\"alias\" \"reason\") ~
+...))" entry))
+    (when (/= (length labels) (length (remove-duplicates labels :test #'string-equal)))
+      (source-fail path "label set ~S has a label twice; labels are compared ignoring case" name))
+    (multiple-value-bind (options extra) (split-options path options '(:definitions :avoid))
+      (destructuring-bind (&key definitions avoid) options
+        (unless (and (null extra) (listp definitions)
+                     (every (lambda (definition)
+                              (and (consp definition) (= (length definition) 2)
+                                   (member (first definition) labels :test #'string=)
+                                   (reason-p (second definition))))
+                            definitions))
+          (source-fail path "label set ~S: :definitions needs (\"label\" \"definition\") entries for ~
+its labels, each definition one line" name))
+        (when definitions
+          (let ((missing (remove-if (lambda (label) (assoc label definitions :test #'string=))
+                                    labels)))
+            (when missing
+              (source-fail path "label set ~S has no definition for ~{~S~^, ~}" name missing)))
+          (when (/= (length definitions) (length (remove-duplicates definitions :key #'first
+                                                                                :test #'string=)))
+            (source-fail path "label set ~S defines a label twice" name)))
+        (unless (and (listp avoid)
+                     (every (lambda (alias)
+                              (and (consp alias) (= (length alias) 2)
+                                   (one-line-text-p (first alias)) (reason-p (second alias))
+                                   (not (member (first alias) labels :test #'string-equal))))
+                            avoid))
+          (source-fail path "label set ~S: :avoid needs (\"alias\" \"reason\") entries whose alias is ~
+not one of its labels" name))
+        (make-label-set name labels definitions avoid)))))
+
 (defun reason-p (value)
   (and (one-line-text-p value) (phrase-p value)))
 
@@ -476,13 +543,13 @@ applies only to the other formats" name))
       (split-options path (rest form) '(:description-budget :facts :actions :exhaustive :dimensions
                                         :require :forbid :constraints :exhaustive-kinds :targets
                                         :principles :unique-sentence-words :max-sentence-words
-                                        :similar-sentence-percent))
+                                        :similar-sentence-percent :label-sets))
     (when body
       (source-fail path "project takes only options, got ~S" body))
     (destructuring-bind (&key description-budget facts actions exhaustive dimensions
                            ((:require required)) ((:forbid forbidden)) constraints exhaustive-kinds
                            targets principles unique-sentence-words max-sentence-words
-                           similar-sentence-percent)
+                           similar-sentence-percent label-sets)
         options
       (unless (typep description-budget '(or null (integer 0)))
         (source-fail path ":description-budget needs a non-negative integer"))
@@ -536,6 +603,7 @@ macOS and Windows file systems do")))
                     :unique-sentence-words unique-sentence-words
                     :max-sentence-words max-sentence-words
                     :similar-sentence-percent similar-sentence-percent
+                    :label-sets (parse-label-sets path label-sets)
                     :actions actions
                     :exhaustive (mapcar #'uiop:ensure-list exhaustive)
                     :dimensions dimensions

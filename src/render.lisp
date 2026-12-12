@@ -116,6 +116,8 @@ validation reports."
         (principle-ref (write-string (render-principle (principle-ref-name part)) out))
         (rule (write-string (render-parts (rule-body part)) out))
         (link (format out "[~A](~A)" (render-parts (link-parts part)) (link-href part)))
+        (label-use (write-string (label-use-text part) out))
+        (label-list (write-string (render-label-list (label-list-set part)) out))
         (substitution (write-string (render-substitution part) out))))))
 
 (defun render-substitution (part)
@@ -174,8 +176,31 @@ validation reports."
             (make-list (length (table-columns table)) :initial-element "---|")
             (mapcar #'row (table-rows table)))))
 
+(defun render-label-list (name)
+  "The labels of the label set NAME as \"a\", \"a or b\", or \"a, b, or c\". An undeclared set renders
+as a visible placeholder, which validation reports."
+  (let ((set (find-label-set name)))
+    (if set
+        (let ((labels (label-set-labels set)))
+          (if (cddr labels)
+              (format nil "~{~A, ~}or ~A" (butlast labels) (car (last labels)))
+              (format nil "~{~A~^ or ~}" labels)))
+        (format nil "<undeclared label set ~A>" name))))
+
+(defun render-glossary (glossary)
+  "Each label of the glossary's set with its definition, as an unordered list."
+  (let ((set (find-label-set (glossary-set glossary))))
+    (if set
+        (format nil "~{- ~A~^~%~}"
+                (loop for label in (label-set-labels set)
+                      for definition = (second (assoc label (label-set-definitions set)
+                                                      :test #'string=))
+                      collect (format nil "~A~@[: ~A~]" label definition)))
+        (format nil "- <undeclared label set ~A>" (glossary-set glossary)))))
+
 (defun render-block (block)
   (etypecase block
+    (glossary (render-glossary block))
     (item-list (render-item-list block))
     (code-block (render-code-block block))
     (table (render-table block))))

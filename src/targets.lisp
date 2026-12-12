@@ -199,8 +199,7 @@ limit it with :targets to claude-code targets"
 
 (defun outputs (documents project)
   "Every generated file as (path . text)."
-  (let ((*facts* (and project (project-facts project)))
-        (*principles* (and project (project-principles project))))
+  (with-project-values (project)
     (append (loop for target in (project-target-list project)
                   append (target-outputs target documents))
             (when *facts*

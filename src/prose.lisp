@@ -272,3 +272,84 @@ over :similar-sentence-percent ~D: ~S and ~S; keep it in one document and refer 
                                        (floor (* 100 common) union) (document-label document)
                                        percent other-sentence sentence)
                                errors)))))))))
+
+;;; Label sets: a word that labels a status or a class means one thing per set. A label that two
+;;; sets share is ambiguous in plain text, and an alias a set avoids stands in for its labels.
+
+(defun label-set-form-errors (document sets)
+  "The LABEL, LABELS, and GLOSSARY forms in DOCUMENT that name an undeclared set, the LABEL forms
+whose text is not a label of their set, and the GLOSSARY forms of a set without definitions."
+  (loop for part in (document-parts document)
+        for name = (typecase part
+                     (label-use (label-use-set part))
+                     (label-list (label-list-set part))
+                     (glossary (glossary-set part)))
+        for set = (and name (find name sets :key #'label-set-name :test #'string=))
+        when name
+          append (cond ((null set)
+                        (list (format nil "~A uses undeclared label set ~S"
+                                      (document-label document) name)))
+                       ((and (label-use-p part)
+                             (not (member (label-use-text part) (label-set-labels set)
+                                          :test #'string-equal)))
+                        (list (format nil "~A writes ~S, which is not a label of the set ~S; its ~
+labels are ~{~S~^, ~}" (document-label document) (label-use-text part) name
+                                      (label-set-labels set))))
+                       ((and (glossary-p part) (null (label-set-definitions set)))
+                        (list (format nil "~A has (glossary ~S), but the set has no :definitions"
+                                      (document-label document) name))))))
+
+(defun shared-labels (sets)
+  "Each label, normalized, that two or more of SETS hold, with the names of those sets."
+  (let ((owners (make-hash-table :test #'equal)) (shared '()))
+    (dolist (set sets)
+      (dolist (label (label-set-labels set))
+        (pushnew (label-set-name set) (gethash (normalized label) owners) :test #'string=)))
+    (maphash (lambda (label names)
+               (when (rest names) (push (cons label (reverse names)) shared)))
+             owners)
+    (sort shared #'string< :key #'car)))
+
+(defun plain-label-errors (document sets shared)
+  "The shared labels and the avoided aliases that DOCUMENT writes in plain text, one message for
+each occurrence."
+  (loop for text in (plain-texts document)
+        append (append
+                (loop for (label . names) in shared
+                      append (loop repeat (length (whole-word-positions label text))
+                                   collect (format nil "~A writes ~S in plain text, a label of the ~
+sets ~{~S~^ and ~}; write (label \"<set>\" ~S) for the one it means, or reword it"
+                                                   (document-label document) label names label)))
+                (loop for set in sets
+                      append (loop for (alias reason) in (label-set-avoid set)
+                                   append (loop repeat (length (whole-word-positions
+                                                                (normalized alias) text))
+                                                collect (format nil "~A writes ~S, which label set ~S ~
+avoids: ~A; use ~{~S~^ or ~}" (document-label document) alias (label-set-name set) reason
+                                                                (label-set-labels set))))))))
+
+(defun label-set-errors (documents project)
+  (let ((sets (and project (project-label-sets project)))
+        (prefix (and project (project-source-path project))))
+    (append
+     (loop for document in documents
+           append (mapcar (lambda (message)
+                            (format nil "~@[~A: ~]~A" (document-source-path document) message))
+                          (append (label-set-form-errors document sets)
+                                  (when sets
+                                    (plain-label-errors document sets (shared-labels sets))))))
+     (loop for set in sets
+           for name = (label-set-name set)
+           for forms = (loop for document in documents
+                             append (loop for part in (document-parts document)
+                                          when (equal name (typecase part
+                                                             (label-use (label-use-set part))
+                                                             (label-list (label-list-set part))
+                                                             (glossary (glossary-set part))))
+                                            collect part))
+           when (null forms)
+             collect (format nil "~@[~A: ~]label set ~S is not used by any document" prefix name)
+           when (and (label-set-definitions set)
+                     (/= 1 (count-if #'glossary-p forms)))
+             collect (format nil "~@[~A: ~]label set ~S has definitions, so exactly one ~
+(glossary ~S) must render them; found ~D" prefix name name (count-if #'glossary-p forms))))))
