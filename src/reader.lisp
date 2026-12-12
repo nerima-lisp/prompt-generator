@@ -40,28 +40,31 @@
     (values options list)))
 
 (defun parse-ref (path form)
-  (destructuring-bind (&optional kind id title &rest extra) (rest form)
-    (unless (and (assoc kind *kinds*) (stringp id) (stringp title) (null extra))
-      (source-fail path "malformed ref ~S; expected (ref <kind> \"<id>\" \"<section title>\")" form))
-    (unless (valid-id-p kind id)
-      (source-fail path "ref ~S names an invalid ~(~A~) id" form kind))
-    (make-ref kind id title)))
+  (with-source-form (form)
+    (destructuring-bind (&optional kind id title &rest extra) (rest form)
+      (unless (and (assoc kind *kinds*) (stringp id) (stringp title) (null extra))
+        (source-fail path "malformed ref ~S; expected (ref <kind> \"<id>\" \"<section title>\")" form))
+      (unless (valid-id-p kind id)
+        (source-fail path "ref ~S names an invalid ~(~A~) id" form kind))
+      (make-ref kind id title))))
 
 (defun parse-fact-ref (path form)
-  (destructuring-bind (&optional name &rest extra) (rest form)
-    (unless (and (stringp name) (id-segment-p name) (null extra))
-      (source-fail path "malformed fact ~S; expected (fact \"<name>\")" form))
-    (make-fact-ref name)))
+  (with-source-form (form)
+    (destructuring-bind (&optional name &rest extra) (rest form)
+      (unless (and (stringp name) (id-segment-p name) (null extra))
+        (source-fail path "malformed fact ~S; expected (fact \"<name>\")" form))
+      (make-fact-ref name))))
 
 (defun principle-name-p (name)
   "True for a one-line name that can stand as the text of a Markdown link."
   (and (one-line-text-p name) (not (find-if (lambda (char) (find char "[]")) name))))
 
 (defun parse-principle-ref (path form)
-  (destructuring-bind (&optional name &rest extra) (rest form)
-    (unless (and (principle-name-p name) (null extra))
-      (source-fail path "malformed principle ~S; expected (principle \"<name>\")" form))
-    (make-principle-ref name)))
+  (with-source-form (form)
+    (destructuring-bind (&optional name &rest extra) (rest form)
+      (unless (and (principle-name-p name) (null extra))
+        (source-fail path "malformed principle ~S; expected (principle \"<name>\")" form))
+      (make-principle-ref name))))
 
 (defun keyword-set-p (list)
   "True when LIST is a list of distinct keywords."
@@ -76,35 +79,36 @@ with at least one value and no value twice."
        (= (length entries) (length (remove-duplicates entries :key #'first)))))
 
 (defun parse-rule (path form)
-  (let ((id (second form)))
-    (unless (and (stringp id) (id-segment-p id))
-      (source-fail path "rule needs an id string, got ~S" id))
-    (multiple-value-bind (options body)
-        (split-options path (cddr form) '(:action :when :verdict :overrides))
-      (let ((action (getf options :action))
-            (conditions (getf options :when))
-            (verdict (getf options :verdict))
-            (overrides (getf options :overrides)))
-        (unless (keywordp action)
-          (source-fail path "rule ~S needs :action <keyword>" id))
-        (unless (member verdict *verdicts*)
-          (source-fail path "rule ~S needs :verdict, one of ~{~S~^, ~}" id *verdicts*))
-        (unless (dimension-entries-p conditions)
-          (source-fail path "rule ~S: :when needs a list of (:dimension :value ...) entries, each ~
+  (with-source-form (form)
+    (let ((id (second form)))
+      (unless (and (stringp id) (id-segment-p id))
+        (source-fail path "rule needs an id string, got ~S" id))
+      (multiple-value-bind (options body)
+          (split-options path (cddr form) '(:action :when :verdict :overrides))
+        (let ((action (getf options :action))
+              (conditions (getf options :when))
+              (verdict (getf options :verdict))
+              (overrides (getf options :overrides)))
+          (unless (keywordp action)
+            (source-fail path "rule ~S needs :action <keyword>" id))
+          (unless (member verdict *verdicts*)
+            (source-fail path "rule ~S needs :verdict, one of ~{~S~^, ~}" id *verdicts*))
+          (unless (dimension-entries-p conditions)
+            (source-fail path "rule ~S: :when needs a list of (:dimension :value ...) entries, each ~
 dimension once" id))
-        (unless (and (listp overrides)
-                     (every (lambda (target) (and (stringp target) (id-segment-p target))) overrides)
-                     (= (length overrides) (length (remove-duplicates overrides :test #'string=))))
-          (source-fail path "rule ~S: :overrides needs a list of distinct rule ids" id))
-        (let ((parts (mapcar (lambda (item)
-                               (let ((part (parse-inline path item)))
-                                 (when (rule-p part)
-                                   (source-fail path "rule ~S is inside a rule" (rule-id part)))
-                                 (or part (source-fail path "rule ~S: unexpected body item ~S" id item))))
-                             body)))
-          (unless parts
-            (source-fail path "rule ~S has no text" id))
-          (make-rule id action conditions verdict overrides parts))))))
+          (unless (and (listp overrides)
+                       (every (lambda (target) (and (stringp target) (id-segment-p target))) overrides)
+                       (= (length overrides) (length (remove-duplicates overrides :test #'string=))))
+            (source-fail path "rule ~S: :overrides needs a list of distinct rule ids" id))
+          (let ((parts (mapcar (lambda (item)
+                                 (let ((part (parse-inline path item)))
+                                   (when (rule-p part)
+                                     (source-fail path "rule ~S is inside a rule" (rule-id part)))
+                                   (or part (source-fail path "rule ~S: unexpected body item ~S" id item))))
+                               body)))
+            (unless parts
+              (source-fail path "rule ~S has no text" id))
+            (make-rule id action conditions verdict overrides parts)))))))
 
 (defun parse-inline (path item)
   (cond ((stringp item) item)
@@ -122,65 +126,71 @@ dimension once" id))
         (t nil)))
 
 (defun parse-label-use (path form)
-  (destructuring-bind (&optional set text &rest extra) (rest form)
-    (unless (and (one-line-text-p set) (one-line-text-p text) (null extra))
-      (source-fail path "malformed label ~S; expected (label \"<label set>\" \"<label>\")" form))
-    (make-label-use set text)))
+  (with-source-form (form)
+    (destructuring-bind (&optional set text &rest extra) (rest form)
+      (unless (and (one-line-text-p set) (one-line-text-p text) (null extra))
+        (source-fail path "malformed label ~S; expected (label \"<label set>\" \"<label>\")" form))
+      (make-label-use set text))))
 
 (defun parse-label-list (path form)
-  (destructuring-bind (&optional set &rest extra) (rest form)
-    (unless (and (one-line-text-p set) (null extra))
-      (source-fail path "malformed labels ~S; expected (labels \"<label set>\")" form))
-    (make-label-list set)))
+  (with-source-form (form)
+    (destructuring-bind (&optional set &rest extra) (rest form)
+      (unless (and (one-line-text-p set) (null extra))
+        (source-fail path "malformed labels ~S; expected (labels \"<label set>\")" form))
+      (make-label-list set))))
 
 (defun parse-glossary (path form)
-  (destructuring-bind (&optional set &rest extra) (rest form)
-    (unless (and (one-line-text-p set) (null extra))
-      (source-fail path "malformed glossary ~S; expected (glossary \"<label set>\")" form))
-    (make-glossary set)))
+  (with-source-form (form)
+    (destructuring-bind (&optional set &rest extra) (rest form)
+      (unless (and (one-line-text-p set) (null extra))
+        (source-fail path "malformed glossary ~S; expected (glossary \"<label set>\")" form))
+      (make-glossary set))))
 
 (defun parse-argument (path form)
-  (destructuring-bind (&optional value &rest extra) (rest form)
-    (unless (and (null extra)
-                 (or (null value) (typep value '(integer 0))
-                     (and (stringp value) (argument-name-p value))))
-      (source-fail path "malformed argument ~S; expected (argument), (argument <index>), or ~
+  (with-source-form (form)
+    (destructuring-bind (&optional value &rest extra) (rest form)
+      (unless (and (null extra)
+                   (or (null value) (typep value '(integer 0))
+                       (and (stringp value) (argument-name-p value))))
+        (source-fail path "malformed argument ~S; expected (argument), (argument <index>), or ~
 (argument \"<declared name>\")" form))
-    (make-substitution :argument value)))
+      (make-substitution :argument value))))
 
 (defun parse-variable (path form)
-  (destructuring-bind (&optional name &rest extra) (rest form)
-    (unless (and (member name *skill-variables* :test #'equal) (null extra))
-      (source-fail path "variable ~S needs one of ~{~S~^, ~}" form *skill-variables*))
-    (make-substitution :variable name)))
+  (with-source-form (form)
+    (destructuring-bind (&optional name &rest extra) (rest form)
+      (unless (and (member name *skill-variables* :test #'equal) (null extra))
+        (source-fail path "variable ~S needs one of ~{~S~^, ~}" form *skill-variables*))
+      (make-substitution :variable name))))
 
 (defun parse-shell (path form)
-  (destructuring-bind (&optional command &rest extra) (rest form)
-    (unless (and (one-line-text-p command) (not (find #\` command)) (null extra))
-      (source-fail path "shell ~S needs one command on one line without backticks" form))
-    (make-substitution :shell command)))
+  (with-source-form (form)
+    (destructuring-bind (&optional command &rest extra) (rest form)
+      (unless (and (one-line-text-p command) (not (find #\` command)) (null extra))
+        (source-fail path "shell ~S needs one command on one line without backticks" form))
+      (make-substitution :shell command))))
 
 (defun parse-import (path form)
-  (destructuring-bind (&optional target &rest extra) (rest form)
-    (unless (and (one-line-text-p target) (null extra)
-                 (notany (lambda (char) (find char "\"'`\\")) target))
-      (source-fail path "import ~S needs one path on one line without quotes, backticks, or ~
+  (with-source-form (form)
+    (destructuring-bind (&optional target &rest extra) (rest form)
+      (unless (and (one-line-text-p target) (null extra)
+                   (notany (lambda (char) (find char "\"'`\\")) target))
+        (source-fail path "import ~S needs one path on one line without quotes, backticks, or ~
 backslashes" form))
-    (make-substitution :import target)))
+      (make-substitution :import target))))
 
 (defun parse-shell-block (path form)
-  (destructuring-bind (&optional text &rest extra) (rest form)
-    (unless (and (stringp text) (plusp (length text)) (null extra)
-                 (< (longest-backtick-run text) 3))
-      (source-fail path "shell-block ~S needs one non-empty string without a run of three ~
+  (with-source-form (form)
+    (destructuring-bind (&optional text &rest extra) (rest form)
+      (unless (and (stringp text) (plusp (length text)) (null extra)
+                   (< (longest-backtick-run text) 3))
+        (source-fail path "shell-block ~S needs one non-empty string without a run of three ~
 backticks" form))
-    (make-code-block "!" text)))
+      (make-code-block "!" text))))
 
 (defun parse-inline-parts (path items context)
   "Parse ITEMS as inline parts, rejecting anything else with a message naming CONTEXT."
-  (mapcar (lambda (item)
-            (or (parse-inline path item)
-                (source-fail path "~A: expected text or an inline form, got ~S" context item)))
+  (mapcar (lambda (item) (with-source-error-form (item) (or (parse-inline path item) (source-fail path "~A: expected text or an inline form, got ~S" context item))))
           items))
 
 (defun url-p (string)
@@ -192,42 +202,46 @@ parentheses, which would end the Markdown link early."
        (= (count #\( string) (count #\) string))))
 
 (defun parse-link (path form)
-  (let ((target (second form)))
-    (let ((target (cond ((url-p target) target)
-                        ((and (consp target) (assoc (first target) *kinds*)
-                              (stringp (second target)) (null (cddr target))
-                              (valid-id-p (first target) (second target)))
-                         (cons (first target) (second target)))
-                        (t (source-fail path "link ~S needs an http(s) URL or (<kind> \"<id>\") ~
+  (with-source-form (form)
+    (let ((target (second form)))
+      (let ((target (cond ((url-p target) target)
+                          ((and (consp target) (assoc (first target) *kinds*)
+                                (stringp (second target)) (null (cddr target))
+                                (valid-id-p (first target) (second target)))
+                           (cons (first target) (second target)))
+                          (t (source-fail path "link ~S needs an http(s) URL or (<kind> \"<id>\") ~
 as its target" target))))
-          (parts (parse-inline-parts path (cddr form) "link text")))
-      (when (or (null parts) (some (lambda (part) (or (rule-p part) (link-p part) (substitution-p part)))
-                                   parts))
-        (source-fail path "link ~S needs text without rules, links, or substitutions inside" form))
-      (make-link target parts))))
+            (parts (parse-inline-parts path (cddr form) "link text")))
+        (when (or (null parts) (some (lambda (part) (or (rule-p part) (link-p part) (substitution-p part)))
+                                     parts))
+          (source-fail path "link ~S needs text without rules, links, or substitutions inside" form))
+        (make-link target parts)))))
 
 (defun parse-cell (path item)
-  (if (operator-name-p item "CELL")
-      (parse-inline-parts path (rest item) "table cell")
-      (list (or (parse-inline path item)
-                (source-fail path "table cell ~S must be text, an inline form, or (cell ...)" item)))))
+  (with-source-form (item)
+    (if (operator-name-p item "CELL")
+        (parse-inline-parts path (rest item) "table cell")
+        (list (or (parse-inline path item)
+                  (source-fail path "table cell ~S must be text, an inline form, or (cell ...)" item))))))
 
 (defun parse-table (path form)
-  (multiple-value-bind (options rows) (split-options path (rest form) '(:columns))
-    (let ((columns (getf options :columns)))
-      (unless (consp columns)
-        (source-fail path "table needs :columns, a list of header cells"))
-      (let ((columns (mapcar (lambda (cell) (parse-cell path cell)) columns)))
-        (make-table columns
-                    (mapcar (lambda (row)
-                              (unless (operator-name-p row "ROW")
-                                (source-fail path "table row ~S must be (row cell ...)" row))
-                              (let ((cells (mapcar (lambda (cell) (parse-cell path cell)) (rest row))))
-                                (unless (= (length cells) (length columns))
-                                  (source-fail path "table row ~S has ~D cells for ~D columns"
-                                               row (length cells) (length columns)))
-                                cells))
-                            rows))))))
+  (with-source-form (form)
+    (multiple-value-bind (options rows) (split-options path (rest form) '(:columns))
+      (let ((columns (getf options :columns)))
+        (unless (consp columns)
+          (source-fail path "table needs :columns, a list of header cells"))
+        (let ((columns (mapcar (lambda (cell) (parse-cell path cell)) columns)))
+          (make-table columns
+                      (mapcar (lambda (row)
+                                (with-source-form (row)
+                                  (unless (operator-name-p row "ROW")
+                                    (source-fail path "table row ~S must be (row cell ...)" row))
+                                  (let ((cells (mapcar (lambda (cell) (parse-cell path cell)) (rest row))))
+                                    (unless (= (length cells) (length columns))
+                                      (source-fail path "table row ~S has ~D cells for ~D columns"
+                                                   row (length cells) (length columns)))
+                                    cells)))
+                              rows)))))))
 
 (defun language-p (value)
   (and (stringp value) (plusp (length value))
@@ -235,54 +249,57 @@ as its target" target))))
               value)))
 
 (defun parse-code-block (path form)
-  (multiple-value-bind (options body) (split-options path (rest form) '(:language))
-    (let ((language (getf options :language)))
-      (unless (or (null language) (language-p language))
-        (source-fail path "code block language ~S must be one word of letters, digits, and +-._#"
-                     language))
-      (unless (and (= (length body) 1) (stringp (first body)) (plusp (length (first body))))
-        (source-fail path "code block needs one non-empty string, got ~S" body))
-      (make-code-block language (first body)))))
+  (with-source-form (form)
+    (multiple-value-bind (options body) (split-options path (rest form) '(:language))
+      (let ((language (getf options :language)))
+        (unless (or (null language) (language-p language))
+          (source-fail path "code block language ~S must be one word of letters, digits, and +-._#"
+                       language))
+        (unless (and (= (length body) 1) (stringp (first body)) (plusp (length (first body))))
+          (source-fail path "code block needs one non-empty string, got ~S" body))
+        (make-code-block language (first body))))))
 
 (defun parse-list-item (path item)
   "A bare inline part is an item of its own; (item part ... block ...) holds several parts and
 nested blocks."
-  (if (operator-name-p item "ITEM")
-      (multiple-value-bind (parts sections) (parse-body path (rest item))
-        (when sections
-          (source-fail path "list item ~S cannot hold a section" item))
-        (let ((inline (remove-if #'block-part-p parts))
-              (blocks (remove-if-not #'block-part-p parts)))
-          (unless inline
-            (source-fail path "list item ~S needs text before its blocks" item))
-          (unless (equal parts (append inline blocks))
-            (source-fail path "list item ~S has text after a block" item))
-          (loop for previous = :text then block
-                for block in blocks
-                do (when (and (item-list-p block) (item-list-ordered block)
-                              (/= (item-list-start block) 1)
-                              (or (eq previous :text) (list-kind previous)))
-                     (source-fail path "list item ~S has an ol that does not start at 1 after text or a ~
+  (with-source-form (item)
+    (if (operator-name-p item "ITEM")
+        (multiple-value-bind (parts sections) (parse-body path (rest item))
+          (when sections
+            (source-fail path "list item ~S cannot hold a section" item))
+          (let ((inline (remove-if #'block-part-p parts))
+                (blocks (remove-if-not #'block-part-p parts)))
+            (unless inline
+              (source-fail path "list item ~S needs text before its blocks" item))
+            (unless (equal parts (append inline blocks))
+              (source-fail path "list item ~S has text after a block" item))
+            (loop for previous = :text then block
+                  for block in blocks
+                  do (when (and (item-list-p block) (item-list-ordered block)
+                                (/= (item-list-start block) 1)
+                                (or (eq previous :text) (list-kind previous)))
+                       (source-fail path "list item ~S has an ol that does not start at 1 after text or a ~
 list; Markdown reads it as text of the line above" item))
-                   (when (and (table-p block) (or (table-p previous) (list-kind previous)))
-                     (source-fail path "list item ~S has a table directly after a ~:[list~;table~], which ~
+                     (when (and (table-p block) (or (table-p previous) (list-kind previous)))
+                       (source-fail path "list item ~S has a table directly after a ~:[list~;table~], which ~
 Markdown would join without a blank line between them" item (table-p previous))))
-          (make-list-item inline blocks)))
-      (make-list-item (list (or (parse-inline path item)
-                                (source-fail path "list item ~S must be text, an inline form, or ~
+            (make-list-item inline blocks)))
+        (make-list-item (list (or (parse-inline path item)
+                                  (source-fail path "list item ~S must be text, an inline form, or ~
 (item ...)" item)))
-                      '())))
+                        '()))))
 
 (defun parse-item-list (path form ordered)
-  (multiple-value-bind (options items)
-      (split-options path (rest form) (if ordered '(:start) '()))
-    (let ((start (getf options :start 1)))
-      (unless items
-        (source-fail path "~:[ul~;ol~] needs at least one item" ordered))
-      (unless (typep start `(integer 0 ,(- 1000000000 (length items))))
-        (source-fail path ":start ~S needs a non-negative integer that keeps every number within ~
+  (with-source-form (form)
+    (multiple-value-bind (options items)
+        (split-options path (rest form) (if ordered '(:start) '()))
+      (let ((start (getf options :start 1)))
+        (unless items
+          (source-fail path "~:[ul~;ol~] needs at least one item" ordered))
+        (unless (typep start `(integer 0 ,(- 1000000000 (length items))))
+          (source-fail path ":start ~S needs a non-negative integer that keeps every number within ~
 9 digits" start))
-      (make-item-list ordered start (mapcar (lambda (item) (parse-list-item path item)) items)))))
+        (make-item-list ordered start (mapcar (lambda (item) (parse-list-item path item)) items))))))
 
 (defun parse-block (path item)
   (cond ((operator-name-p item "UL") (parse-item-list path item nil))
@@ -301,26 +318,28 @@ Markdown would join without a blank line between them" item (table-p previous)))
 section in Markdown, so it is rejected instead of being moved."
   (let ((parts '()) (sections '()))
     (dolist (item items)
-      (cond ((operator-name-p item "SECTION")
-             (push (parse-section path item) sections))
-            (t
-             (let ((part (or (parse-block path item)
-                             (parse-inline path item)
-                             (source-fail path "unexpected body item ~S" item))))
-               (when sections
-                 (source-fail path "text ~S follows a section; move it into a section" item))
-               (when (and parts (same-kind-lists-p (first parts) part))
-                 (source-fail path "~S directly follows a list of the same kind, and Markdown ~
+      (with-source-error-form (item)
+        (cond ((operator-name-p item "SECTION")
+               (push (parse-section path item) sections))
+              (t
+               (let ((part (or (parse-block path item)
+                               (parse-inline path item)
+                               (source-fail path "unexpected body item ~S" item))))
+                 (when sections
+                   (source-fail path "text ~S follows a section; move it into a section" item))
+                 (when (and parts (same-kind-lists-p (first parts) part))
+                   (source-fail path "~S directly follows a list of the same kind, and Markdown ~
 would join the two; merge them or put text between them" item))
-               (push part parts)))))
+                 (push part parts))))))
     (values (nreverse parts) (nreverse sections))))
 
 (defun parse-section (path form)
-  (let ((title (second form)))
-    (unless (one-line-text-p title)
-      (source-fail path "section ~S needs a one-line title string" form))
-    (multiple-value-bind (parts sections) (parse-body path (cddr form))
-      (make-section title parts sections))))
+  (with-source-form (form)
+    (let ((title (second form)))
+      (unless (one-line-text-p title)
+        (source-fail path "section ~S needs a one-line title string" form))
+      (multiple-value-bind (parts sections) (parse-body path (cddr form))
+        (make-section title parts sections)))))
 
 (defun agent-name-error (name)
   "Why Claude Code would skip an agent named NAME, or NIL."
@@ -330,47 +349,49 @@ would join the two; merge them or put text between them" item))
 
 (defun check-option-values (path kind options)
   (loop for (key value) on options by #'cddr
-        do (ecase key
-             ((:description :argument-hint :name :title)
-              (unless (one-line-text-p value)
-                (source-fail path "option ~S needs a non-empty one-line string" key))
-              (when (eq key :name)
-                (let ((error (agent-name-error value)))
-                  (when error (source-fail path "agent name ~S ~A" value error)))))
-             ((:max-bytes :max-lines)
-              (unless (typep value '(integer 1))
-                (source-fail path "option ~S needs a positive integer" key)))
-             (:targets
-              (unless (and (consp value) (every #'stringp value)
-                           (= (length value) (length (remove-duplicates value :test #'string=))))
-                (source-fail path ":targets needs a list of distinct target names")))
-             ((:frontmatter :claude-code :codex :pi)
-              (unless (map-value-p value)
-                (source-fail path "~(~S~) needs a list of (\"key\" value) entries with distinct ~
+        do (with-source-form (value)
+              (ecase key
+               ((:description :argument-hint :name :title)
+                (unless (one-line-text-p value)
+                  (source-fail path "option ~S needs a non-empty one-line string" key))
+                (when (eq key :name)
+                  (let ((error (agent-name-error value)))
+                    (when error (source-fail path "agent name ~S ~A" value error)))))
+               ((:max-bytes :max-lines)
+                (unless (typep value '(integer 1))
+                  (source-fail path "option ~S needs a positive integer" key)))
+               (:targets
+                (unless (and (consp value) (every #'stringp value)
+                             (= (length value) (length (remove-duplicates value :test #'string=))))
+                  (source-fail path ":targets needs a list of distinct target names")))
+               ((:frontmatter :claude-code :codex :pi)
+                (unless (map-value-p value)
+                  (source-fail path "~(~S~) needs a list of (\"key\" value) entries with distinct ~
 keys made of letters, digits, - and _; a value is a one-line string, :true, :false, an integer, a ~
 list of entries, or a list of those values" key))
-              (let ((errors (block-field-errors key kind value)))
-                (when errors (source-fail path "~{~A~^; ~}" errors)))))))
+                (let ((errors (block-field-errors key kind value)))
+                  (when errors (source-fail path "~{~A~^; ~}" errors))))))))
 
 (defun parse-document (path kind form)
-  (let ((id (second form)))
-    (unless (and (stringp id) (valid-id-p kind id))
-      (source-fail path "~(~A~) needs a valid id string, got ~S" kind id))
-    (multiple-value-bind (options body) (split-options path (cddr form) (kind-options kind))
-      (dolist (key (getf (kind-spec kind) :required))
-        (unless (getf options key)
-          (source-fail path "~(~A~) ~S is missing the required option ~S" kind id key)))
-      (check-option-values path kind options)
-      (multiple-value-bind (preamble sections) (parse-body path body)
-        (let* ((document (%make-document :kind kind :id id :options options :preamble preamble
-                                         :sections sections :source-path path))
-               (keys (mapcar #'first (document-frontmatter document)))
-               (repeated (find-if (lambda (key) (> (count key keys :test #'string=) 1)) keys)))
-          (when repeated
-            (source-fail path "the frontmatter sets ~S twice" repeated))
-          (let ((errors (frontmatter-relation-errors document)))
-            (when errors (source-fail path "~{~A~^; ~}" errors)))
-          document)))))
+  (with-source-form (form)
+    (let ((id (second form)))
+      (unless (and (stringp id) (valid-id-p kind id))
+        (source-fail path "~(~A~) needs a valid id string, got ~S" kind id))
+      (multiple-value-bind (options body) (split-options path (cddr form) (kind-options kind))
+        (dolist (key (getf (kind-spec kind) :required))
+          (unless (getf options key)
+            (source-fail path "~(~A~) ~S is missing the required option ~S" kind id key)))
+        (check-option-values path kind options)
+        (multiple-value-bind (preamble sections) (parse-body path body)
+          (let* ((document (%make-document :kind kind :id id :options options :preamble preamble
+                                           :sections sections :source-path path))
+                 (keys (mapcar #'first (document-frontmatter document)))
+                 (repeated (find-if (lambda (key) (> (count key keys :test #'string=) 1)) keys)))
+            (when repeated
+              (source-fail path "the frontmatter sets ~S twice" repeated))
+            (let ((errors (frontmatter-relation-errors document)))
+              (when errors (source-fail path "~{~A~^; ~}" errors)))
+            document))))))
 
 (defun fact-value-p (value)
   (or (and (stringp value) (plusp (length value)))
@@ -416,73 +437,75 @@ its source" entry))
 
 (defun parse-label-set (path entry)
   "(\"name\" (\"label\" ...) :definitions ((\"label\" \"definition\") ...) :avoid ((\"alias\" \"reason\") ...))"
-  (destructuring-bind (&optional name labels &rest options) (uiop:ensure-list entry)
-    (unless (and (one-line-text-p name) (consp labels) (every #'one-line-text-p labels))
-      (source-fail path "label set ~S needs a one-line name and a list of one-line labels, as in ~
+  (with-source-form (entry)
+    (destructuring-bind (&optional name labels &rest options) (uiop:ensure-list entry)
+      (unless (and (one-line-text-p name) (consp labels) (every #'one-line-text-p labels))
+        (source-fail path "label set ~S needs a one-line name and a list of one-line labels, as in ~
 (\"name\" (\"label\" ...) :definitions ((\"label\" \"definition\") ...) :avoid ((\"alias\" \"reason\") ~
 ...))" entry))
-    (when (/= (length labels) (length (remove-duplicates labels :test #'string-equal)))
-      (source-fail path "label set ~S has a label twice; labels are compared ignoring case" name))
-    (multiple-value-bind (options extra) (split-options path options '(:definitions :avoid))
-      (destructuring-bind (&key definitions avoid) options
-        (unless (and (null extra) (listp definitions)
-                     (every (lambda (definition)
-                              (and (consp definition) (= (length definition) 2)
-                                   (member (first definition) labels :test #'string=)
-                                   (reason-p (second definition))))
-                            definitions))
-          (source-fail path "label set ~S: :definitions needs (\"label\" \"definition\") entries for ~
+      (when (/= (length labels) (length (remove-duplicates labels :test #'string-equal)))
+        (source-fail path "label set ~S has a label twice; labels are compared ignoring case" name))
+      (multiple-value-bind (options extra) (split-options path options '(:definitions :avoid))
+        (destructuring-bind (&key definitions avoid) options
+          (unless (and (null extra) (listp definitions)
+                       (every (lambda (definition)
+                                (and (consp definition) (= (length definition) 2)
+                                     (member (first definition) labels :test #'string=)
+                                     (reason-p (second definition))))
+                              definitions))
+            (source-fail path "label set ~S: :definitions needs (\"label\" \"definition\") entries for ~
 its labels, each definition one line" name))
-        (when definitions
-          (let ((missing (remove-if (lambda (label) (assoc label definitions :test #'string=))
-                                    labels)))
-            (when missing
-              (source-fail path "label set ~S has no definition for ~{~S~^, ~}" name missing)))
-          (when (/= (length definitions) (length (remove-duplicates definitions :key #'first
-                                                                                :test #'string=)))
-            (source-fail path "label set ~S defines a label twice" name)))
-        (unless (and (listp avoid)
-                     (every (lambda (alias)
-                              (and (consp alias) (= (length alias) 2)
-                                   (one-line-text-p (first alias)) (reason-p (second alias))
-                                   (not (member (first alias) labels :test #'string-equal))))
-                            avoid))
-          (source-fail path "label set ~S: :avoid needs (\"alias\" \"reason\") entries whose alias is ~
+          (when definitions
+            (let ((missing (remove-if (lambda (label) (assoc label definitions :test #'string=))
+                                      labels)))
+              (when missing
+                (source-fail path "label set ~S has no definition for ~{~S~^, ~}" name missing)))
+            (when (/= (length definitions) (length (remove-duplicates definitions :key #'first
+                                                                                  :test #'string=)))
+              (source-fail path "label set ~S defines a label twice" name)))
+          (unless (and (listp avoid)
+                       (every (lambda (alias)
+                                (and (consp alias) (= (length alias) 2)
+                                     (one-line-text-p (first alias)) (reason-p (second alias))
+                                     (not (member (first alias) labels :test #'string-equal))))
+                              avoid))
+            (source-fail path "label set ~S: :avoid needs (\"alias\" \"reason\") entries whose alias is ~
 not one of its labels" name))
-        (make-label-set name labels definitions avoid)))))
+          (make-label-set name labels definitions avoid))))))
 
 (defun reason-p (value)
   (and (one-line-text-p value) (phrase-p value)))
 
 (defun parse-forbidden-phrase (path entry)
   "A :forbid entry: a phrase, or (\"phrase\" :reason \"...\" :except ((kind \"id\" \"reason\") ...))."
-  (if (stringp entry)
-      (if (phrase-p entry)
-          (make-forbidden-phrase entry)
-          (source-fail path ":forbid needs phrases that are not blank"))
-      (let ((phrase (and (consp entry) (first entry))))
-        (unless (phrase-p phrase)
-          (source-fail path ":forbid entry ~S needs a phrase that is not blank, as in (\"phrase\" ~
+  (with-source-form (entry)
+    (if (stringp entry)
+        (if (phrase-p entry)
+            (make-forbidden-phrase entry)
+            (source-fail path ":forbid needs phrases that are not blank"))
+        (let ((phrase (and (consp entry) (first entry))))
+          (unless (phrase-p phrase)
+            (source-fail path ":forbid entry ~S needs a phrase that is not blank, as in (\"phrase\" ~
 :reason \"...\" :except ((<kind> \"<id>\" \"<reason>\") ...))" entry))
-        (multiple-value-bind (options extra) (split-options path (rest entry) '(:reason :except))
-          (destructuring-bind (&key reason except) options
-            (unless (and (null extra) (reason-p reason))
-              (source-fail path ":forbid entry ~S needs :reason, a one-line string that is not blank"
-                           phrase))
-            (unless (and (listp except)
-                         (every (lambda (exception)
-                                  (and (consp exception) (= (length exception) 3)
-                                       (assoc (first exception) *kinds*)
-                                       (stringp (second exception))
-                                       (valid-id-p (first exception) (second exception))
-                                       (reason-p (third exception))))
-                                except))
-              (source-fail path ":forbid entry ~S: :except needs a list of (<kind> \"<id>\" ~
+          (multiple-value-bind (options extra) (split-options path (rest entry) '(:reason :except))
+            (destructuring-bind (&key reason except) options
+              (unless (and (null extra) (reason-p reason))
+                (source-fail path ":forbid entry ~S needs :reason, a one-line string that is not blank"
+                             phrase))
+              (unless (and (listp except)
+                           (every (lambda (exception)
+                                    (and (consp exception) (= (length exception) 3)
+                                         (assoc (first exception) *kinds*)
+                                         (stringp (second exception))
+                                         (valid-id-p (first exception) (second exception))
+                                         (reason-p (third exception))))
+                                  except))
+                (source-fail path ":forbid entry ~S: :except needs a list of (<kind> \"<id>\" ~
 \"<reason>\") entries whose reason is one line and not blank" phrase))
-            (let ((documents (mapcar (lambda (exception) (subseq exception 0 2)) except)))
-              (when (/= (length documents) (length (remove-duplicates documents :test #'equal)))
-                (source-fail path ":forbid entry ~S excepts a document twice" phrase)))
-            (make-forbidden-phrase phrase reason except))))))
+              (let ((documents (mapcar (lambda (exception) (subseq exception 0 2)) except)))
+                (when (/= (length documents) (length (remove-duplicates documents :test #'equal)))
+                  (source-fail path ":forbid entry ~S excepts a document twice" phrase)))
+              (make-forbidden-phrase phrase reason except)))))))
 
 (defun subject-p (subject)
   (and (consp subject) (member (first subject) *subjects*)
@@ -497,132 +520,131 @@ not one of its labels" name))
          (:documents (rest subject)))))
 
 (defun parse-constraint (path form)
-  (let ((id (second form)))
-    (unless (and (operator-name-p form "CONSTRAINT") (stringp id) (id-segment-p id))
-      (source-fail path "~S is not (constraint \"<id>\" :kinds ... :verdict ... :subject ... \"<reason>\")"
-                   form))
-    (multiple-value-bind (options body)
-        (split-options path (cddr form) '(:kinds :ids :verdict :subject :values))
-      (destructuring-bind (&key kinds ids verdict subject values) options
-        (unless (and (consp kinds) (keyword-set-p kinds)
-                     (every (lambda (kind) (assoc kind *kinds*)) kinds))
-          (source-fail path "constraint ~S needs :kinds, a list of document kinds such as :skill" id))
-        (unless (and (listp ids)
-                     (every (lambda (value)
-                              (and (stringp value)
-                                   (some (lambda (kind) (valid-id-p kind value)) kinds)))
-                            ids))
-          (source-fail path "constraint ~S: :ids needs a list of ids of its kinds' documents" id))
-        (unless (member verdict '(:require :forbid))
-          (source-fail path "constraint ~S needs :verdict :require or :forbid" id))
-        (unless (subject-p subject)
-          (source-fail path "constraint ~S needs :subject, one of (:frontmatter \"key\" ...), ~
+  (with-source-form (form)
+    (let ((id (second form)))
+      (unless (and (operator-name-p form "CONSTRAINT") (stringp id) (id-segment-p id))
+        (source-fail path "~S is not (constraint \"<id>\" :kinds ... :verdict ... :subject ... \"<reason>\")"
+                     form))
+      (multiple-value-bind (options body)
+          (split-options path (cddr form) '(:kinds :ids :verdict :subject :values))
+        (destructuring-bind (&key kinds ids verdict subject values) options
+          (unless (and (consp kinds) (keyword-set-p kinds)
+                       (every (lambda (kind) (assoc kind *kinds*)) kinds))
+            (source-fail path "constraint ~S needs :kinds, a list of document kinds such as :skill" id))
+          (unless (and (listp ids)
+                       (every (lambda (value)
+                                (and (stringp value)
+                                     (some (lambda (kind) (valid-id-p kind value)) kinds)))
+                              ids))
+            (source-fail path "constraint ~S: :ids needs a list of ids of its kinds' documents" id))
+          (unless (member verdict '(:require :forbid))
+            (source-fail path "constraint ~S needs :verdict :require or :forbid" id))
+          (unless (subject-p subject)
+            (source-fail path "constraint ~S needs :subject, one of (:frontmatter \"key\" ...), ~
 (:section \"title\"), (:section-order \"title\" \"title\" ...), (:preamble), or ~
 (:documents \"id\" ...)" id))
-        (unless (and (listp values) (every #'frontmatter-value-p values))
-          (source-fail path "constraint ~S: :values needs a list of frontmatter values" id))
-        (unless (and (= (length body) 1) (phrase-p (first body)))
-          (source-fail path "constraint ~S needs one string that gives its reason" id))
-        (make-constraint id kinds ids verdict subject values (first body))))))
+          (unless (and (listp values) (every #'frontmatter-value-p values))
+            (source-fail path "constraint ~S: :values needs a list of frontmatter values" id))
+          (unless (and (= (length body) 1) (phrase-p (first body)))
+            (source-fail path "constraint ~S needs one string that gives its reason" id))
+          (make-constraint id kinds ids verdict subject values (first body)))))))
 
 (defun parse-target (path form)
-  (destructuring-bind (&optional format name &rest options) (uiop:ensure-list form)
-    (unless (and (assoc format *formats*) (stringp name) (id-segment-p name)
-                 (or (null options)
-                     (and (eq (first options) :output-style) (= (length options) 2)
-                          (stringp (second options)) (id-segment-p (second options)))))
-      (source-fail path "target ~S is not (<format> \"<name>\" [:output-style \"<id>\"]), where ~
+  (with-source-form (form)
+    (destructuring-bind (&optional format name &rest options) (uiop:ensure-list form)
+      (unless (and (assoc format *formats*) (stringp name) (id-segment-p name)
+                   (or (null options)
+                       (and (eq (first options) :output-style) (= (length options) 2)
+                            (stringp (second options)) (id-segment-p (second options)))))
+        (source-fail path "target ~S is not (<format> \"<name>\" [:output-style \"<id>\"]), where ~
 format is one of ~{~S~^, ~}" form (mapcar #'first *formats*)))
-    (when (and options (eq format :claude-code))
-      (source-fail path "target ~S: Claude Code reads output styles itself, so :output-style ~
+      (when (and options (eq format :claude-code))
+        (source-fail path "target ~S: Claude Code reads output styles itself, so :output-style ~
 applies only to the other formats" name))
-    (make-target format name (second options))))
+      (make-target format name (second options)))))
 
 (defun parse-project (path form)
-  (multiple-value-bind (options body)
-      (split-options path (rest form) '(:description-budget :facts :actions :exhaustive :dimensions
-                                        :require :forbid :constraints :exhaustive-kinds :targets
-                                        :principles :unique-sentence-words :max-sentence-words
-                                        :similar-sentence-percent :label-sets))
-    (when body
-      (source-fail path "project takes only options, got ~S" body))
-    (destructuring-bind (&key description-budget facts actions exhaustive dimensions
-                           ((:require required)) ((:forbid forbidden)) constraints exhaustive-kinds
-                           targets principles unique-sentence-words max-sentence-words
-                           similar-sentence-percent label-sets)
-        options
-      (unless (typep description-budget '(or null (integer 0)))
-        (source-fail path ":description-budget needs a non-negative integer"))
-      (unless (typep unique-sentence-words '(or null (integer 1)))
-        (source-fail path ":unique-sentence-words needs a positive integer"))
-      (unless (typep max-sentence-words '(or null (integer 1)))
-        (source-fail path ":max-sentence-words needs a positive integer"))
-      (unless (typep similar-sentence-percent '(or null (integer 1 99)))
-        (source-fail path ":similar-sentence-percent needs an integer from 1 to 99"))
-      (when (and similar-sentence-percent (null unique-sentence-words))
-        (source-fail path ":similar-sentence-percent needs :unique-sentence-words, the length of ~
+  (with-source-form (form)
+    (multiple-value-bind (options body)
+        (split-options path (rest form) '(:description-budget :facts :actions :exhaustive :dimensions
+                                          :require :forbid :constraints :exhaustive-kinds :targets
+                                          :principles :unique-sentence-words :max-sentence-words
+                                          :similar-sentence-percent :label-sets))
+      (when body
+        (source-fail path "project takes only options, got ~S" body))
+      (destructuring-bind (&key description-budget facts actions exhaustive dimensions
+                             ((:require required)) ((:forbid forbidden)) constraints exhaustive-kinds
+                             targets principles unique-sentence-words max-sentence-words
+                             similar-sentence-percent label-sets)
+          options
+        (unless (typep description-budget '(or null (integer 0)))
+          (source-fail path ":description-budget needs a non-negative integer"))
+        (unless (typep unique-sentence-words '(or null (integer 1)))
+          (source-fail path ":unique-sentence-words needs a positive integer"))
+        (unless (typep max-sentence-words '(or null (integer 1)))
+          (source-fail path ":max-sentence-words needs a positive integer"))
+        (unless (typep similar-sentence-percent '(or null (integer 1 99)))
+          (source-fail path ":similar-sentence-percent needs an integer from 1 to 99"))
+        (when (and similar-sentence-percent (null unique-sentence-words))
+          (source-fail path ":similar-sentence-percent needs :unique-sentence-words, the length of ~
 the shortest sentence it compares"))
-      (unless (keyword-set-p actions)
-        (source-fail path ":actions needs a list of distinct keywords"))
-      (unless (and (listp exhaustive)
-                   (every (lambda (scope)
-                            (or (and (keywordp scope) (member scope actions))
-                                (and (consp scope) (member (first scope) actions)
-                                     (dimension-entries-p (rest scope)))))
-                          exhaustive))
-        (source-fail path ":exhaustive names actions that :actions does not declare, each as :action ~
+        (with-source-error-form (actions) (unless (keyword-set-p actions) (source-fail path ":actions needs a list of distinct keywords")))
+        (unless (and (listp exhaustive)
+                     (every (lambda (scope)
+                              (or (and (keywordp scope) (member scope actions))
+                                  (and (consp scope) (member (first scope) actions)
+                                       (dimension-entries-p (rest scope)))))
+                            exhaustive))
+          (source-fail path ":exhaustive names actions that :actions does not declare, each as :action ~
 or (:action (:dimension :value ...) ...)"))
-      (unless (dimension-entries-p dimensions)
-        (source-fail path ":dimensions needs a list of (:dimension :value ...) entries with distinct ~
-names and values"))
-      (unless (and (listp required)
-                   (every (lambda (entry)
-                            (and (consp entry) (assoc (first entry) *kinds*)
-                                 (= (length entry) 3)
-                                 (stringp (second entry)) (valid-id-p (first entry) (second entry))
-                                 (phrase-p (third entry))))
-                          required))
-        (source-fail path ":require needs a list of (<kind> \"<id>\" \"<phrase>\") entries whose ~
+        (with-source-error-form (dimensions) (unless (dimension-entries-p dimensions) (source-fail path ":dimensions needs a list of (:dimension :value ...) entries with distinct ~
+names and values")))
+        (unless (and (listp required)
+                     (every (lambda (entry)
+                              (and (consp entry) (assoc (first entry) *kinds*)
+                                   (= (length entry) 3)
+                                   (stringp (second entry)) (valid-id-p (first entry) (second entry))
+                                   (phrase-p (third entry))))
+                            required))
+          (source-fail path ":require needs a list of (<kind> \"<id>\" \"<phrase>\") entries whose ~
 phrase is not blank"))
-      (unless (listp forbidden)
-        (source-fail path ":forbid needs a list of phrases"))
-      (unless (listp constraints)
-        (source-fail path ":constraints needs a list of (constraint ...) forms"))
-      (unless (and (keyword-set-p exhaustive-kinds)
-                   (every (lambda (kind) (assoc kind *kinds*)) exhaustive-kinds))
-        (source-fail path ":exhaustive-kinds needs a list of distinct document kinds"))
-      (unless (listp targets)
-        (source-fail path ":targets needs a list of (<format> \"<name>\" ...) entries"))
-      (let ((names (mapcar (lambda (form) (second (uiop:ensure-list form))) targets)))
-        (when (/= (length names) (length (remove-duplicates names :test #'equalp)))
-          (source-fail path ":targets names a target twice; names are compared ignoring case, as ~
+        (with-source-error-form (forbidden) (unless (listp forbidden) (source-fail path ":forbid needs a list of phrases")))
+        (with-source-error-form (constraints) (unless (listp constraints) (source-fail path ":constraints needs a list of (constraint ...) forms")))
+        (unless (and (keyword-set-p exhaustive-kinds)
+                     (every (lambda (kind) (assoc kind *kinds*)) exhaustive-kinds))
+          (source-fail path ":exhaustive-kinds needs a list of distinct document kinds"))
+        (with-source-error-form (targets) (unless (listp targets) (source-fail path ":targets needs a list of (<format> \"<name>\" ...) entries")))
+        (let ((names (mapcar (lambda (form) (second (uiop:ensure-list form))) targets)))
+          (when (/= (length names) (length (remove-duplicates names :test #'equalp)))
+            (source-fail path ":targets names a target twice; names are compared ignoring case, as ~
 macOS and Windows file systems do")))
-      (make-project :description-budget description-budget
-                    :facts (parse-facts path facts)
-                    :principles (parse-principles path principles)
-                    :unique-sentence-words unique-sentence-words
-                    :max-sentence-words max-sentence-words
-                    :similar-sentence-percent similar-sentence-percent
-                    :label-sets (parse-label-sets path label-sets)
-                    :actions actions
-                    :exhaustive (mapcar #'uiop:ensure-list exhaustive)
-                    :dimensions dimensions
-                    :required-phrases required
-                    :forbidden-phrases (mapcar (lambda (entry) (parse-forbidden-phrase path entry))
-                                               forbidden)
-                    :constraints (mapcar (lambda (form) (parse-constraint path form)) constraints)
-                    :exhaustive-kinds exhaustive-kinds
-                    :targets (mapcar (lambda (form) (parse-target path form)) targets)
-                    :source-path path))))
+        (make-project :description-budget description-budget
+                      :facts (parse-facts path facts)
+                      :principles (parse-principles path principles)
+                      :unique-sentence-words unique-sentence-words
+                      :max-sentence-words max-sentence-words
+                      :similar-sentence-percent similar-sentence-percent
+                      :label-sets (parse-label-sets path label-sets)
+                      :actions actions
+                      :exhaustive (mapcar #'uiop:ensure-list exhaustive)
+                      :dimensions dimensions
+                      :required-phrases required
+                      :forbidden-phrases (mapcar (lambda (entry) (parse-forbidden-phrase path entry))
+                                                 forbidden)
+                      :constraints (mapcar (lambda (form) (parse-constraint path form)) constraints)
+                      :exhaustive-kinds exhaustive-kinds
+                      :targets (mapcar (lambda (form) (parse-target path form)) targets)
+                      :source-path path)))))
 
 (defun parse-form (form &optional path)
   "Turn one source FORM into a DOCUMENT or a PROJECT, signaling SOURCE-ERROR on a malformed form."
-  (let ((kind (and (consp form) (symbolp (car form))
-                   (cdr (assoc (symbol-name (car form)) *document-operators* :test #'string=)))))
-    (cond (kind (parse-document path kind form))
-          ((operator-name-p form "PROJECT") (parse-project path form))
-          (t (source-fail path "expected a document form such as (skill \"<id>\" ...), got ~S"
-                          form)))))
+  (with-source-form (form)
+    (let ((kind (and (consp form) (symbolp (car form))
+                     (cdr (assoc (symbol-name (car form)) *document-operators* :test #'string=)))))
+      (cond (kind (parse-document path kind form))
+            ((operator-name-p form "PROJECT") (parse-project path form))
+            (t (source-fail path "expected a document form such as (skill \"<id>\" ...), got ~S"
+                            form))))))
 
 (defun proper-tree-p (form)
   "True when every list in FORM is a proper list."
@@ -632,9 +654,20 @@ macOS and Windows file systems do")))
         (unless (proper-tree-p (car tail))
           (return nil)))))
 
-(defun source-readtable (path)
-  "The standard readtable without #= and ##, which would let a source build circular data."
-  (let ((readtable (copy-readtable nil)))
+(defun source-readtable (path line-at)
+  "The standard readtable without #= and ##, recording list and string lines."
+  (let* ((readtable (copy-readtable nil))
+         (list-reader (get-macro-character #\( readtable))
+         (string-reader (get-macro-character #\" readtable)))
+    (dolist (entry (list (cons #\( list-reader) (cons #\" string-reader)))
+      (let ((reader (cdr entry)))
+        (set-macro-character
+         (car entry)
+         (lambda (stream character)
+           (let* ((start (1- (file-position stream)))
+                  (value (funcall reader stream character)))
+             (remember-source-line value (funcall line-at start))))
+         nil readtable)))
     (dolist (char '(#\= #\#) readtable)
       (set-dispatch-macro-character
        #\# char
@@ -644,21 +677,42 @@ macOS and Windows file systems do")))
        readtable))))
 
 (defun read-forms (stream path)
-  (with-standard-io-syntax
-    (let ((*read-eval* nil)
-          (*readtable* (source-readtable path))
-          (*package* (find-package '#:prompt-generator.source))
-          (eof (gensym)))
-      (handler-case
-          (loop for form = (read stream nil eof)
-                until (eq form eof)
-                unless (proper-tree-p form)
-                  do (source-fail path "a dotted list is not allowed in a source")
-                collect form)
-        (reader-error (condition)
-          (source-fail path "cannot read source: ~A" condition))
-        (end-of-file ()
-          (source-fail path "unbalanced parentheses or an unterminated string"))))))
+  (let* ((text (with-output-to-string (output)
+                 (loop for character = (read-char stream nil)
+                       while character do (write-char character output))))
+         (newlines (coerce (loop for index below (length text)
+                                 when (char= (char text index) #\Newline) collect index)
+                           'vector)))
+    (labels ((line-at (offset)
+               (let ((low 0) (high (length newlines)))
+                 (loop while (< low high)
+                       do (let ((middle (floor (+ low high) 2)))
+                            (if (< (aref newlines middle) offset)
+                                (setf low (1+ middle))
+                                (setf high middle))))
+                 (1+ low))))
+      (with-standard-io-syntax
+        (let ((*read-eval* nil)
+              (*readtable* (source-readtable path #'line-at))
+              (*package* (find-package '#:prompt-generator.source))
+              (eof (gensym)))
+          (with-input-from-string (input text)
+            (handler-case
+                (loop for form = (read input nil eof)
+                      until (eq form eof)
+                      unless (proper-tree-p form)
+                        do (source-fail path "a dotted list is not allowed in a source")
+                      collect form)
+              (source-error (condition)
+                (unless (source-error-line condition)
+                  (setf (source-error-line condition) (line-at (file-position input))))
+                (error condition))
+              (reader-error (condition)
+                (error 'source-error :path path :line (line-at (file-position input))
+                       :message (format nil "cannot read source: ~A" condition)))
+              (end-of-file ()
+                (error 'source-error :path path :line (line-at (file-position input))
+                       :message "unbalanced parentheses or an unterminated string")))))))))
 
 (defun read-source-file (file &optional (label (namestring file)))
   "Read the single form in FILE, unparsed, labeling errors with LABEL."

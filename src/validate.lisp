@@ -323,16 +323,29 @@ other lines continue one, which a numbered item interrupts only when it is numbe
             collect (format nil "~A follows other text without a space, so Claude Code would not run ~
 it" shell))))
 
+(defun source-location (path object)
+  (when path
+    (format nil "~A~@[:~D~]" path (source-line object))))
+
+(defun located-messages (messages object)
+  (let ((line (source-line object)))
+    (dolist (message messages messages)
+      (remember-source-line message line))))
+
 (defun document-errors (document documents targets titles)
   (append
-   (let ((source (document-source-path document)))
-     (when (and source (string/= source (mirrored-source-path document)))
-       (list (format nil "source path should be ~A for ~A"
-                     (mirrored-source-path document) (document-label document)))))
-   (when (eq (document-kind document) :reference)
-     (let ((skill (reference-parts (document-id document))))
-       (unless (find-document documents :skill skill)
-         (list (format nil "reference belongs to missing skill ~S" skill)))))
+   (located-messages
+    (let ((source (document-source-path document)))
+      (when (and source (string/= source (mirrored-source-path document)))
+        (list (format nil "source path should be ~A for ~A"
+                      (mirrored-source-path document) (document-label document)))))
+    document)
+   (located-messages
+    (when (eq (document-kind document) :reference)
+      (let ((skill (reference-parts (document-id document))))
+        (unless (find-document documents :skill skill)
+          (list (format nil "reference belongs to missing skill ~S" skill)))))
+    document)
    (ref-errors document documents)
    (ref-name-errors document documents)
    (plain-mention-errors document titles)
@@ -346,7 +359,7 @@ it" shell))))
    (fact-errors document)
    (principle-errors document)
    (block-errors document)
-   (limit-errors document)))
+   (located-messages (limit-errors document) document)))
 
 (defun budget-errors (documents project)
   (let ((budget (and project (project-description-budget project))))
@@ -356,7 +369,7 @@ it" shell))))
                           sum (utf-8-length (document-option document :description)))))
         (when (> used budget)
           (list (format nil "~@[~A: ~]descriptions use ~D bytes, over :description-budget ~D"
-                        (project-source-path project) used budget)))))))
+                        (source-location (project-source-path project) project) used budget)))))))
 
 (defun duplicate-errors (documents)
   "Documents of one kind whose ids collide, compared case-insensitively because macOS and Windows
@@ -367,8 +380,8 @@ file systems are case-insensitive by default."
              (previous (gethash path seen)))
         (if previous
             (push (format nil "~@[~A: ~]~A is also defined by ~A"
-                          (document-source-path document) (document-label document)
-                          (document-source-path previous))
+                          (source-location (document-source-path document) document)
+                          (document-label document) (document-source-path previous))
                   errors)
             (setf (gethash path seen) document))))
     (nreverse errors)))
@@ -447,7 +460,8 @@ path it concerns. An empty list means the sources can be generated."
        (duplicate-errors documents)
        (loop for document in documents
              append (mapcar (lambda (message)
-                              (format nil "~@[~A: ~]~A" (document-source-path document) message))
+                              (format nil "~@[~A: ~]~A"
+                                      (source-location (document-source-path document) message) message))
                             (document-errors document documents (project-target-list project)
                                              titles)))
        (unused-fact-errors documents project)

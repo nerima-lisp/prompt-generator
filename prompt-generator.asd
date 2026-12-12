@@ -52,6 +52,7 @@ files that coding agents load."
   ((:file "package")
    (:file "support")
    (:file "build-test")
+   (:file "location-test")
    (:file "render-test")
    (:file "reader-test")
    (:file "validate-test")
