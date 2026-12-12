@@ -76,6 +76,14 @@ renders as a visible placeholder, which validation reports."
           ((stringp (second entry)) (second entry))
           (t (format nil "~{`~A`~^, ~}" (second entry))))))
 
+(defun render-principle (name)
+  "A principle as a link to its source. An undeclared principle renders as its bare name, which
+validation reports."
+  (let ((entry (assoc name *principles* :test #'string=)))
+    (if entry
+        (format nil "[~A](~A)" name (second entry))
+        name)))
+
 (defvar *document-path* nil
   "The output path of the document being rendered, which document links are relative to.")
 
@@ -105,6 +113,7 @@ renders as a visible placeholder, which validation reports."
         (string (write-string part out))
         (ref (format out "\"~A\"" (ref-title part)))
         (fact-ref (write-string (render-fact (fact-ref-name part)) out))
+        (principle-ref (write-string (render-principle (principle-ref-name part)) out))
         (rule (write-string (render-parts (rule-body part)) out))
         (link (format out "[~A](~A)" (render-parts (link-parts part)) (link-href part)))
         (substitution (write-string (render-substitution part) out))))))

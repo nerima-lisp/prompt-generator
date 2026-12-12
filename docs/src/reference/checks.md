@@ -22,8 +22,8 @@ A source that fails one of these stops reading, so it is the only problem report
 | No text after a section at the same level | `text "..." follows a section; move it into a section` |
 | Well-formed lists, code blocks, tables, and links | `table row ... has 1 cells for 2 columns`, `link ... needs an http(s) URL or (<kind> "<id>") as its target` |
 | Blocks that Markdown would join stay apart | `(UL "b") directly follows a list of the same kind, and Markdown would join the two; merge them or put text between them`, `list item ... has an ol that does not start at 1 after text or a list; Markdown reads it as text of the line above` |
-| Well-formed `ref`, `fact`, and `rule` | `malformed ref ...`, `rule "r" needs :verdict, one of :ALLOW, :ASK, :FORBID` |
-| Well-formed project options | `:dimensions needs a list of (:dimension :value ...) entries with distinct names and values` |
+| Well-formed `ref`, `fact`, `principle`, and `rule` | `malformed ref ...`, `rule "r" needs :verdict, one of :ALLOW, :ASK, :FORBID` |
+| Well-formed project options | `:dimensions needs a list of (:dimension :value ...) entries with distinct names and values`, `principle ("P") needs a one-line name without brackets and an http(s) URL of its source` |
 | At most one `project` | `a second project form; the first is in ...` |
 | No `#.` evaluation, and a readable UTF-8 file | `cannot read source: ...` |
 | No `#n=` labels or dotted lists | `#= is not allowed in a source`, `a dotted list is not allowed in a source` |
@@ -53,6 +53,9 @@ These are collected across all sources and reported together:
 | ... and exactly one section in it | `ref to missing section "Tone" in ...`, `ref to section "Same" is ambiguous: 2 sections in ...` |
 | A used fact is defined | `fact "x" is not defined in the project` |
 | A defined fact is used | `fact "x" is not used by any document` |
+| A cited principle is declared, spelled as declared | `principle "Postel's law" is not declared in the project`, `principle "parse, don't validate" is not declared in the project; the declared name is "Parse, don't validate"` |
+| A declared principle is cited | `principle "x" is not cited by any document` |
+| With `:unique-sentence-words`, a sentence of at least that many words appears in one document only. Paragraphs, list items, and headings are split into sentences at `.`, `?`, or `!` followed by a space and a capital letter or an opening mark, except after `e.g.`, `i.e.`, `vs.`, `etc.`, and `cf.`. A sentence that starts with a lowercase word or a digit stays joined to the one before it. Case, line wrapping, and quotes or brackets around a sentence are ignored; code blocks and tables are not checked | `skill "b" repeats a sentence of skill "a": "..."; keep it in one document and refer to it from the other` |
 
 ## Rules and phrases
 
@@ -65,6 +68,7 @@ See [Rules](../guide/rules.md) for what these mean.
 | Rule ids are distinct | `rule "r" is defined twice; the first is in ...` |
 | `:overrides` names a rule for the same action that can apply together with it | `rule "a" overrides missing rule "gone"`, `rule "a" overrides rule "b", but the two never apply together` |
 | Overrides form no cycle | `overrides form a cycle: "a", "b"` |
+| Every rule decides some situation, and none repeats the verdict of another wherever it wins | `rule "narrow" is overridden wherever it applies, so it decides nothing`, `rule "specific" repeats rule "general", which already gives allow wherever "specific" does; remove it or refer to that rule` |
 | Applicable rules agree | `rules "a" (allow) and "b" (ask) disagree on :PUSH when owner=own; give the one that should win :overrides` |
 | An `:exhaustive` scope names declared dimensions and values | `:exhaustive scope for :PUSH names :OTHR, which is not a value of :OWNER` |
 | An exhaustive action has a rule in every situation | `:PUSH has no rule when owner=other` |

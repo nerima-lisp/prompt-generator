@@ -70,6 +70,117 @@
               collect (format nil "~@[~A: ~]fact ~S is not used by any document"
                               (project-source-path project) name)))))
 
+(defun principle-errors (document)
+  (loop for part in (document-parts document)
+        when (and (principle-ref-p part)
+                  (not (assoc (principle-ref-name part) *principles* :test #'string=)))
+          collect (format nil "principle ~S is not declared in the project~@[; the declared name is ~S~]"
+                          (principle-ref-name part)
+                          (first (assoc (principle-ref-name part) *principles* :test #'string-equal)))))
+
+(defun unused-principle-errors (documents project)
+  (when project
+    (let ((used (loop for document in documents
+                      append (loop for part in (document-parts document)
+                                   when (principle-ref-p part) collect (principle-ref-name part)))))
+      (loop for (name) in (project-principles project)
+            unless (member name used :test #'string=)
+              collect (format nil "~@[~A: ~]principle ~S is not cited by any document"
+                              (project-source-path project) name)))))
+
+(defun list-marker-end (line)
+  "The position after the list marker that starts LINE, ignoring indentation, or NIL."
+  (let* ((start (or (position #\Space line :test-not #'char=) (length line)))
+         (digits (or (position-if-not #'digit-char-p line :start start) (length line))))
+    (cond ((uiop:string-prefix-p "- " (subseq line start)) (+ start 2))
+          ((and (> digits start) (< (1+ digits) (length line))
+                (char= (char line digits) #\.) (char= (char line (1+ digits)) #\Space))
+           (+ digits 2)))))
+
+(defun prose-blocks (markdown)
+  "The paragraphs, list items, and headings of MARKDOWN as one string each. Code blocks and tables
+are left out."
+  (let ((blocks '()) (current '()) (fenced nil))
+    (flet ((finish ()
+             (when current
+               (push (format nil "~{~A~^ ~}" (reverse current)) blocks)
+               (setf current '()))))
+      (dolist (line (uiop:split-string markdown :separator '(#\Newline)))
+        (let ((trimmed (string-trim " " line)))
+          (cond ((uiop:string-prefix-p "```" trimmed) (finish) (setf fenced (not fenced)))
+                (fenced)
+                ((or (zerop (length trimmed)) (char= (char trimmed 0) #\|)) (finish))
+                ((char= (char trimmed 0) #\#)
+                 (finish)
+                 (push (string-left-trim "# " trimmed) blocks))
+                ((list-marker-end line)
+                 (finish)
+                 (push (subseq line (list-marker-end line)) current))
+                (t (push trimmed current)))))
+      (finish))
+    (nreverse blocks)))
+
+(defparameter *abbreviations* '("e.g." "i.e." "vs." "etc." "cf.")
+  "Abbreviations whose period does not end a sentence.")
+
+(defun abbreviation-before-p (block end)
+  "True when the text of BLOCK before END is one of *ABBREVIATIONS* as a whole word."
+  (some (lambda (abbreviation)
+          (let ((start (- end (length abbreviation))))
+            (and (>= start 0)
+                 (string-equal abbreviation block :start2 start :end2 end)
+                 (or (zerop start) (not (alpha-char-p (char block (1- start))))))))
+        *abbreviations*))
+
+(defun sentences (block)
+  "The sentences of BLOCK, normalized. A sentence ends at a period, question mark, or exclamation
+mark, after any closing quotes or brackets, that a space and a capital letter or an opening mark
+follow, and not after an abbreviation in *ABBREVIATIONS*. Quotes, brackets, and emphasis around a
+sentence are dropped."
+  (let ((start 0) (result '()) (length (length block)))
+    (loop for position from 0 below length
+          when (find (char block position) ".?!")
+            do (let ((end (or (position-if-not (lambda (char) (find char "\"')”’*`")) block
+                                               :start (1+ position))
+                              length)))
+                 (when (and (not (abbreviation-before-p block (1+ position)))
+                            (or (= end length)
+                           (and (char= (char block end) #\Space)
+                                (< (1+ end) length)
+                                (let ((next (char block (1+ end))))
+                                  (or (upper-case-p next) (find next "\"'(`*[“‘"))))))
+                   (push (subseq block start end) result)
+                   (setf start end))))
+    (when (< start length)
+      (push (subseq block start) result))
+    (remove "" (mapcar (lambda (sentence)
+                         (string-trim "\"'()“”‘’* " (normalized sentence)))
+                       result)
+            :test #'string=)))
+
+(defun repeated-sentence-errors (documents project)
+  "With :unique-sentence-words, every sentence of at least that many words that two documents both
+contain, which would drift apart when only one of them is edited."
+  (let ((limit (and project (project-unique-sentence-words project)))
+        (owners (make-hash-table :test #'equal))
+        (errors '()))
+    (when limit
+      (dolist (document documents)
+        (dolist (sentence (remove-duplicates
+                           (mapcan #'sentences
+                                   (prose-blocks (render-document document :frontmatter nil)))
+                           :test #'string=))
+          (when (>= (1+ (count #\Space sentence)) limit)
+            (let ((first (gethash sentence owners)))
+              (if first
+                  (push (format nil "~@[~A: ~]~A repeats a sentence of ~A: ~S; keep it in one ~
+document and refer to it from the other"
+                                (document-source-path document) (document-label document)
+                                (document-label first) sentence)
+                        errors)
+                  (setf (gethash sentence owners) document)))))))
+    (nreverse errors)))
+
 (defun block-error (text place)
   (when (or (zerop (length text))
             (char= (char text 0) #\Newline)
@@ -224,6 +335,7 @@ it" shell))))
                               targets))
    (shell-position-errors document)
    (fact-errors document)
+   (principle-errors document)
    (block-errors document)
    (limit-errors document)))
 
@@ -292,7 +404,8 @@ however the Markdown wraps it."
 (defun validate (documents &optional project)
   "Every problem in DOCUMENTS and PROJECT as a list of messages, each prefixed with the source
 path it concerns. An empty list means the sources can be generated."
-  (let ((*facts* (and project (project-facts project))))
+  (let ((*facts* (and project (project-facts project)))
+        (*principles* (and project (project-principles project))))
     (append
      (duplicate-errors documents)
      (loop for document in documents
@@ -300,6 +413,8 @@ path it concerns. An empty list means the sources can be generated."
                             (format nil "~@[~A: ~]~A" (document-source-path document) message))
                           (document-errors document documents (project-target-list project))))
      (unused-fact-errors documents project)
+     (unused-principle-errors documents project)
+     (repeated-sentence-errors documents project)
      (budget-errors documents project)
      (rule-errors documents project)
      (structure-errors documents project)

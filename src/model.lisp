@@ -23,6 +23,9 @@
 (defstruct (fact-ref (:constructor make-fact-ref (name)))
   (name "" :type string :read-only t))
 
+(defstruct (principle-ref (:constructor make-principle-ref (name)))
+  (name "" :type string :read-only t))
+
 ;;; A RULE renders its body like any other inline parts, and also tells the checker which VERDICT
 ;;; applies to ACTION in every situation its CONDITIONS admit. CONDITIONS is a list of
 ;;; (dimension value ...) entries; a dimension it leaves out admits every value.
@@ -117,10 +120,13 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
   (reason "" :type string :read-only t))
 
 (defstruct (project (:constructor make-project
-                        (&key description-budget facts actions exhaustive dimensions required-phrases
-                           forbidden-phrases constraints exhaustive-kinds targets source-path)))
+                        (&key description-budget facts principles actions exhaustive dimensions
+                           required-phrases forbidden-phrases unique-sentence-words constraints
+                           exhaustive-kinds targets source-path)))
   (description-budget nil :type (or null (integer 0)) :read-only t)
   (facts '() :type list :read-only t)
+  ;; Each entry is (name url): the named principles documents may cite, with their sources.
+  (principles '() :type list :read-only t)
   (actions '() :type list :read-only t)
   ;; Each entry is (action (dimension value ...) ...): every situation the conditions admit needs a
   ;; rule for ACTION.
@@ -128,6 +134,7 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
   (dimensions '() :type list :read-only t)
   (required-phrases '() :type list :read-only t)
   (forbidden-phrases '() :type list :read-only t)
+  (unique-sentence-words nil :type (or null (integer 1)) :read-only t)
   (constraints '() :type list :read-only t)
   (exhaustive-kinds '() :type list :read-only t)
   (targets '() :type list :read-only t)
@@ -143,6 +150,9 @@ style whose body a format without output styles appends to its instruction file.
 
 (defvar *facts* '()
   "The project's facts while rendering: an alist of name to a string or a list of strings.")
+
+(defvar *principles* '()
+  "The project's principles while rendering: a list of (name url) entries.")
 
 (defparameter *kinds*
   '((:instructions :required () :optional ())

@@ -53,6 +53,16 @@
       (source-fail path "malformed fact ~S; expected (fact \"<name>\")" form))
     (make-fact-ref name)))
 
+(defun principle-name-p (name)
+  "True for a one-line name that can stand as the text of a Markdown link."
+  (and (one-line-text-p name) (not (find-if (lambda (char) (find char "[]")) name))))
+
+(defun parse-principle-ref (path form)
+  (destructuring-bind (&optional name &rest extra) (rest form)
+    (unless (and (principle-name-p name) (null extra))
+      (source-fail path "malformed principle ~S; expected (principle \"<name>\")" form))
+    (make-principle-ref name)))
+
 (defun keyword-set-p (list)
   "True when LIST is a list of distinct keywords."
   (and (listp list) (every #'keywordp list)
@@ -100,6 +110,7 @@ dimension once" id))
   (cond ((stringp item) item)
         ((operator-name-p item "REF") (parse-ref path item))
         ((operator-name-p item "FACT") (parse-fact-ref path item))
+        ((operator-name-p item "PRINCIPLE") (parse-principle-ref path item))
         ((operator-name-p item "RULE") (parse-rule path item))
         ((operator-name-p item "LINK") (parse-link path item))
         ((operator-name-p item "ARGUMENT") (parse-argument path item))
@@ -356,6 +367,20 @@ list of entries, or a list of those values" key))
         (source-fail path "fact ~S is defined twice" (first entry)))
       (push (first entry) names))))
 
+(defun parse-principles (path principles)
+  (unless (listp principles)
+    (source-fail path ":principles needs a list of (\"name\" \"https://...\") entries"))
+  (let ((names '()))
+    (dolist (entry principles principles)
+      (unless (and (consp entry) (principle-name-p (first entry))
+                   (consp (rest entry)) (null (cddr entry)) (url-p (second entry)))
+        (source-fail path "principle ~S needs a one-line name without brackets and an http(s) URL of ~
+its source" entry))
+      (when (member (first entry) names :test #'string-equal)
+        (source-fail path "principle ~S is declared twice; names are compared ignoring case"
+                     (first entry)))
+      (push (first entry) names))))
+
 (defun phrase-p (value)
   (and (stringp value) (notevery (lambda (char) (member char '(#\Space #\Tab #\Newline #\Return))) value)))
 
@@ -416,15 +441,18 @@ applies only to the other formats" name))
 (defun parse-project (path form)
   (multiple-value-bind (options body)
       (split-options path (rest form) '(:description-budget :facts :actions :exhaustive :dimensions
-                                        :require :forbid :constraints :exhaustive-kinds :targets))
+                                        :require :forbid :constraints :exhaustive-kinds :targets
+                                        :principles :unique-sentence-words))
     (when body
       (source-fail path "project takes only options, got ~S" body))
     (destructuring-bind (&key description-budget facts actions exhaustive dimensions
                            ((:require required)) ((:forbid forbidden)) constraints exhaustive-kinds
-                           targets)
+                           targets principles unique-sentence-words)
         options
       (unless (typep description-budget '(or null (integer 0)))
         (source-fail path ":description-budget needs a non-negative integer"))
+      (unless (typep unique-sentence-words '(or null (integer 1)))
+        (source-fail path ":unique-sentence-words needs a positive integer"))
       (unless (keyword-set-p actions)
         (source-fail path ":actions needs a list of distinct keywords"))
       (unless (and (listp exhaustive)
@@ -462,6 +490,8 @@ phrase is not blank"))
 macOS and Windows file systems do")))
       (make-project :description-budget description-budget
                     :facts (parse-facts path facts)
+                    :principles (parse-principles path principles)
+                    :unique-sentence-words unique-sentence-words
                     :actions actions
                     :exhaustive (mapcar #'uiop:ensure-list exhaustive)
                     :dimensions dimensions

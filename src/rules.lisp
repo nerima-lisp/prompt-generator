@@ -122,7 +122,9 @@ rule reaches."
                                                 scopes)))
                                     (project-dimensions project)))
          (reported '())
-         (errors '()))
+         (errors '())
+         (wins (mapcar #'list own))
+         (applied '()))
     (dolist (situation (situations dimensions))
       (let* ((applicable (remove-if-not (lambda (entry) (conditions-admit-p (rule-conditions (car entry)) situation)) own))
              (winners (remove-if (lambda (entry)
@@ -131,6 +133,9 @@ rule reaches."
                                                    :test #'string=))
                                          applicable))
                                  applicable)))
+        (dolist (entry winners)
+          (push situation (rest (assoc entry wins))))
+        (setf applied (union applied applicable))
         (when (and (null applicable)
                    (some (lambda (scope) (conditions-admit-p scope situation)) scopes))
           (push (format nil "~@[~A: ~]~S has no rule~@[ ~A~]" (project-source-path project) action
@@ -147,7 +152,30 @@ the one that should win :overrides"
                                    (entry-label b) (rule-verdict (car b))
                                    action (situation-text situation))
                            errors))))))
-    (nreverse errors)))
+    (append (nreverse errors)
+            (idle-rule-errors (remove-if-not (lambda (win) (member (car win) applied)) wins)))))
+
+(defun idle-rule-errors (wins)
+  "Messages for rules that decide nothing: overridden wherever they apply, or giving the verdict
+another rule already gives in every situation where they win. WINS pairs each rule entry that
+applies somewhere with the situations it wins, in document order."
+  (loop for (entry . won) in wins
+        for verdict = (rule-verdict (car entry))
+        for cover = (and won
+                         (find-if (lambda (other)
+                                    (and (not (eq (car other) entry))
+                                         (eq (rule-verdict (car (car other))) verdict)
+                                         (subsetp won (rest other) :test #'equal)
+                                         (or (not (subsetp (rest other) won :test #'equal))
+                                             (< (position other wins) (position entry wins :key #'car)))))
+                                  wins))
+        when (null won)
+          collect (rule-message entry "is overridden wherever it applies, so it decides nothing")
+        when cover
+          collect (rule-message entry "repeats rule ~A, which already gives ~(~A~) wherever ~S does; ~
+remove it or refer to that rule~:[~;, moving its :overrides to the rule that stays~]"
+                                (entry-label (car cover)) verdict (entry-id entry)
+                                (rule-overrides (car entry)))))
 
 (defun rule-errors (documents project)
   "Every problem with the rules in DOCUMENTS under the vocabulary PROJECT declares."

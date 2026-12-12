@@ -94,15 +94,58 @@
             '("rules \"own-push\" (allow) and \"default-push\" (ask) disagree on :PUSH when owner=own, branch=default; give the one that should win :overrides")))
 
   (it-each (("disjoint conditions" "((:owner :own))" "((:owner :other))" "()")
-            ("the same verdict" "()" "((:branch :topic))" "()")
             ("an override" "()" "((:branch :default))" "(\"general\")"))
       "accepts overlapping rules with ~A"
       (label general specific overrides)
     (declare (ignore label))
     (expect (rule-problems (push-rule "general" :allow general)
-                           (push-rule "specific" (if (string= specific "((:branch :topic))") :allow :ask)
-                                      specific overrides))
+                           (push-rule "specific" :ask specific overrides))
             :to-equal '()))
+
+  (it "rejects a rule that repeats the verdict of a broader rule"
+    (expect (rule-problems (push-rule "general" :allow)
+                           (push-rule "specific" :allow "((:branch :topic))"))
+            :to-equal
+            '("rule \"specific\" repeats rule \"general\", which already gives allow wherever \"specific\" does; remove it or refer to that rule")))
+
+  (it "reports only the later of two rules with the same verdict and conditions"
+    (expect (rule-problems (push-rule "first" :ask "((:owner :other))")
+                           (push-rule "second" :ask "((:owner :other))"))
+            :to-satisfy (lambda (messages)
+                          (and (= (length messages) 1)
+                               (funcall (mentions "rule \"second\" repeats rule \"first\"") messages)))))
+
+  (it "accepts a narrower rule with the same verdict where an override makes it the only winner"
+    ;; In owner=own, branch=default, "ask" overrides "general"; "own-default" overrides "ask".
+    (expect (rule-problems (push-rule "general" :allow)
+                           (push-rule "ask" :ask "((:branch :default))" "(\"general\")")
+                           (push-rule "own-default" :allow "((:owner :own) (:branch :default))" "(\"ask\")"))
+            :to-equal '()))
+
+  (it "names the overrides that must move when the repeating rule carries some"
+    (expect (rule-problems (push-rule "q2" :allow "((:branch :topic))")
+                           (push-rule "t" :ask)
+                           (push-rule "r" :allow "((:branch :topic))" "(\"t\")"))
+            :to-equal
+            '("rule \"r\" repeats rule \"q2\", which already gives allow wherever \"r\" does; remove it or refer to that rule, moving its :overrides to the rule that stays")))
+
+  (it "reports each rule that one broader rule covers, and not the broader rule"
+    (expect (rule-problems (push-rule "all" :allow)
+                           (push-rule "o" :allow "((:owner :own))")
+                           (push-rule "p" :allow "((:owner :other))"))
+            :to-equal
+            '("rule \"o\" repeats rule \"all\", which already gives allow wherever \"o\" does; remove it or refer to that rule"
+              "rule \"p\" repeats rule \"all\", which already gives allow wherever \"p\" does; remove it or refer to that rule")))
+
+  (it "leaves a rule with an undeclared value to the vocabulary check"
+    (expect (rule-problems (push-rule "a" :allow "((:owner :bogus))"))
+            :to-equal '("rule \"a\" names :BOGUS, which is not a value of :OWNER")))
+
+  (it "rejects a rule overridden wherever it applies"
+    (expect (rule-problems (push-rule "narrow" :ask "((:owner :own))")
+                           (push-rule "wide" :allow "()" "(\"narrow\")"))
+            :to-equal
+            '("rule \"narrow\" is overridden wherever it applies, so it decides nothing")))
 
   (it "reports a conflict that an override reaches only through a rule that does not apply"
     ;; c overrides b and b overrides a, but where b does not apply, c meets a directly.
@@ -137,10 +180,16 @@
                                                   (funcall overlap a-when b-when))
                                           collect (format nil "rules \"r~D\" (~(~A~)) and \"r~D\" (~(~A~))"
                                                           i a-verdict j b-verdict))))
-           (actual (apply #'rule-problems
+           (all (apply #'rule-problems
                           (loop for (conditions verdict) in rules
                                 for index from 0
-                                collect (push-rule (format nil "r~D" index) verdict conditions)))))
+                                collect (push-rule (format nil "r~D" index) verdict conditions))))
+           (actual (remove-if-not (lambda (message) (search " disagree on " message)) all)))
+      (expect (every (lambda (message)
+                       (or (search " disagree on " message) (search " repeats rule " message)
+                           (search " is overridden wherever it applies" message)))
+                     all)
+              :to-be t)
       (expect (length actual) :to-be (length expected))
       (expect (every (lambda (pair) (funcall (mentions pair) actual)) expected) :to-be t))))
 

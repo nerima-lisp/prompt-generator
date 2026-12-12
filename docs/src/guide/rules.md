@@ -3,7 +3,8 @@
 Instructions often state the same permission in several places: a top-level file says what needs
 the user's approval, and a skill restates part of it. When one copy changes, the copies can
 disagree, and an agent that reads both has no way to tell which one holds. A `rule` form marks a
-permission in the text so that generating finds such disagreements.
+permission in the text so that generating finds such disagreements, and finds a rule that only
+repeats another.
 
 ```lisp
 (instructions "CLAUDE"
@@ -24,7 +25,8 @@ rule leaves the Markdown unchanged. The options tell the checker what the text m
 | `:verdict` | `:allow` (go ahead without asking), `:ask` (get approval first), or `:forbid`. |
 | `:overrides` | Ids of rules this one wins against where both apply. Optional. |
 
-The text is strings, `ref`, and `fact` parts; a rule cannot hold another rule.
+The text is any inline parts, such as strings, `ref`, `fact`, and `principle`; a rule cannot hold another
+rule.
 
 ## Vocabulary
 
@@ -59,7 +61,17 @@ situation it takes the rules that apply and drops those that an applying rule ov
   Every situation those conditions admit needs a rule for the action; a situation without one
   is reported as `:PUSH has no rule when owner=other, branch=private`.
 
-Two rules with the same verdict may overlap; restating a rule in another document is expected.
+- Every rule must decide something. A rule that an applying rule overrides in every situation
+  where it applies is reported as `rule "r" is overridden wherever it applies, so it decides
+  nothing`. A rule whose verdict another rule already gives in every situation where the first
+  one wins is reported as repeating that rule; when the repeating rule has `:overrides`, the message
+  says to move them to the rule that stays. Of two rules that win the same situations with the same
+  verdict, the later one is reported. Two rules with the same verdict may still overlap when each
+  decides some situation the other does not.
+
+A restated rule is a second copy of a decision. When the decision changes, an edit can update one
+copy and miss the other, and the two copies then disagree. To mention the rule in another
+document, write a `ref` to the section that holds it.
 
 `:overrides` is checked too: its target must exist, be about the same action, and apply in at
 least one situation together with the rule that overrides it, and overrides cannot form a cycle.

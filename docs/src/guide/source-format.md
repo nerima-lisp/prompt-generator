@@ -95,6 +95,8 @@ Consecutive inline parts are concatenated without separators and form one text b
   `"id"` is the target's id, such as `"review/tests"` for a reference. The target document must
   have exactly one section with that title.
 - `(fact "name")` renders a project fact; see [Facts](facts.md).
+- `(principle "name")` renders a principle the project declares under `:principles` as a link to
+  its source. The name is one line without `[` or `]`.
 - `(link "https://example.com" text ...)` renders `[text](https://example.com)`. The URL must be
   http or https, without spaces, backslashes, or unbalanced parentheses.
 - `(link (:reference "review/tests") text ...)` links to another document. The generator writes
@@ -171,13 +173,18 @@ Markdown:
 ```lisp
 (project
   :description-budget 4000
-  :facts (("trusted-github-owners" ("takeokunn" "nerima-lisp"))))
+  :facts (("trusted-github-owners" ("takeokunn" "nerima-lisp")))
+  :principles (("Parse, don't validate"
+                "https://lexi-lambda.github.io/blog/2019/11/05/parse-don-t-validate/"))
+  :unique-sentence-words 8)
 ```
 
 | Option | Meaning |
 |---|---|
 | `:description-budget` | Byte limit on the descriptions of skills, commands, and agents; see [Checks](../reference/checks.md). |
 | `:facts` | Named values; see [Facts](facts.md). |
+| `:principles` | Named principles that documents cite with `(principle "name")`, each as `("name" "url")`, where the URL is the principle's primary source. Every declared principle must be cited, and every citation must name a declared principle with the same spelling. |
+| `:unique-sentence-words` | When set, a sentence of at least this many words may appear in only one document; see [Checks](../reference/checks.md). |
 | `:actions`, `:dimensions`, `:exhaustive` | The vocabulary of rules; see [Rules](rules.md). |
 | `:constraints`, `:exhaustive-kinds` | What documents must or must not contain; see [Constraints](constraints.md). |
 | `:targets` | The agents to write files for; see [Targets](targets.md). |
