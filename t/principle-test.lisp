@@ -207,6 +207,20 @@ word lists, by comparing every pair."
                                                                           sentences))))))
               :to-be (similar-pairs documents limit percent))))
 
+  (it-each ((58 1) (59 0))
+      "counts 29 shared of 50 trigrams as similar at ~D percent: ~D report"
+      (percent expected)
+    (flet ((sentence (prefix count)
+             (format nil "~{~A~^ ~}."
+                     (append (loop for i from 1 to 31 collect (format nil "w~D" i))
+                             (loop for i from 1 to count collect (format nil "~A~D" prefix i))))))
+      (expect (messages-with "% similar"
+                             (principle-problems
+                              (format nil "(project :unique-sentence-words 5 :similar-sentence-percent ~D)" percent)
+                              (format nil "(skill \"a\" :description \"d\" ~S)" (sentence "a" 10))
+                              (format nil "(skill \"b\" :description \"d\" ~S)" (sentence "b" 11))))
+              :to-be expected)))
+
   (it-each (("same document") ("exact repeat") ("at P") ("above P") ("below P"))
       "reached the input class ~A"
       (class)
