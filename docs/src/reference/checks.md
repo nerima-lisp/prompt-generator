@@ -16,6 +16,8 @@ A source that fails one of these stops reading, so it is the only problem report
 | One-line option strings and section titles, without control characters | `option :DESCRIPTION needs a non-empty one-line string` |
 | Frontmatter keys that are plain, distinct, and not already written | `:frontmatter sets "name", which the document already sets` |
 | No text after a section at the same level | `text "..." follows a section; move it into a section` |
+| Well-formed lists, code blocks, tables, and links | `table row ... has 1 cells for 2 columns`, `link ... needs an http(s) URL or (<kind> "<id>") as its target` |
+| Blocks that Markdown would join stay apart | `(UL "b") directly follows a list of the same kind, and Markdown would join the two; merge them or put text between them`, `list item ... has an ol that does not start at 1 after text or a list; Markdown reads it as text of the line above` |
 | Well-formed `ref`, `fact`, and `rule` | `malformed ref ...`, `rule "r" needs :verdict, one of :ALLOW, :ASK, :FORBID` |
 | Well-formed project options | `:dimensions needs a list of (:dimension :value ...) entries with distinct names and values` |
 | At most one `project` | `a second project form; the first is in ...` |
@@ -33,6 +35,12 @@ These are collected across all sources and reported together:
 | Block text neither empty nor starting or ending with a line break | `section "A" is empty or starts or ends with a line break; ...` |
 | A reference's skill exists | `reference belongs to missing skill "gone"` |
 | A `ref` names an existing document | `ref to missing skill "x"` |
+| A document link names an existing document | `link to missing skill "x"` |
+| Text holds no line that Markdown would read as a block | `section "A": line "- item" would render as a list item; write the list with (ul ...)` |
+| A list item has no blank line | `section "A", list item 2 has a blank line, which would end the list` |
+| A table cell is one line | `section "A": table cell "..." is not one line` |
+| Headings stop at level six | `section "7" is a level-7 heading; Markdown stops at 6` |
+| Sibling sections have distinct titles | `two sibling sections are titled "A"` |
 | ... and exactly one section in it | `ref to missing section "Tone" in ...`, `ref to section "Same" is ambiguous: 2 sections in ...` |
 | A used fact is defined | `fact "x" is not defined in the project` |
 | A defined fact is used | `fact "x" is not used by any document` |

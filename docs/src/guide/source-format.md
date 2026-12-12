@@ -56,26 +56,91 @@ A reference has no frontmatter; `:title` becomes its level-one heading.
 
 ## Body
 
-After the options comes the body: inline parts, then sections. A section is
-`(section "Title" inline-part ... child-section ...)`. Top-level sections are level-two
-headings, and each level of nesting adds one `#`.
+After the options comes the body: parts, then sections. A section is
+`(section "Title" part ... child-section ...)`. Top-level sections are level-two headings, and
+each level of nesting adds one `#`, up to level six. Sibling sections need distinct titles.
 
 Text cannot follow a section at the same level, because Markdown would attach it to that
 section; the generator rejects it instead of moving it.
 
-Inline parts are concatenated without separators:
+### Inline parts
+
+Consecutive inline parts are concatenated without separators and form one text block:
 
 - A string is Markdown, copied verbatim. Write `\"` for a double quote and `\\` for a backslash.
+  Inline markup such as `` `code` `` and `*emphasis*` stays in the string. A line that would
+  start a Markdown block (a list item, a code fence, a table row or delimiter row, a heading, a
+  block quote, a thematic break or heading underline, or an indented line) is rejected; write the
+  block with the forms below instead. A numbered line such as `2024. was a year` is rejected only
+  when it starts a paragraph or its number is 1, because elsewhere Markdown keeps it in the
+  paragraph.
 - `(ref :kind "id" "Section title")` renders as `"Section title"`, quotes included. `:kind` is
   one of `:instructions`, `:skill`, `:reference`, `:command`, `:agent`, and `:output-style`, and
   `"id"` is the target's id, such as `"review/tests"` for a reference. The target document must
   have exactly one section with that title.
 - `(fact "name")` renders a project fact; see [Facts](facts.md).
+- `(link "https://example.com" text ...)` renders `[text](https://example.com)`. The URL must be
+  http or https, without spaces, backslashes, or unbalanced parentheses.
+- `(link (:reference "review/tests") text ...)` links to another document. The generator writes
+  the path relative to the linking document, here `references/tests.md` from
+  `skills/review/SKILL.md`, and reports a link to a document that does not exist.
 - `(rule "id" :action ... :verdict ... text ...)` renders its text and marks it as a permission
   the checker compares with other rules; see [Rules](rules.md).
 
-The generator separates blocks with one blank line and ends the file with one newline, so the
-text of a block cannot be empty or start or end with a line break.
+### Blocks
+
+Each block, and each run of inline parts, is separated from the next by one blank line. Inside a
+list item, nested blocks follow the item text and each other without a blank line, so the list
+stays tight.
+
+```lisp
+(section "Investigate"
+  "Before writing:"
+  (ol "Read the code."
+      (item "Follow " (ref :skill "testing" "Choosing the method") ".")
+      (item "Run the probe:"
+        (code-block :language "sh" "make probe")))
+  (table :columns ("Lens" "When")
+    (row "security" "Always")
+    (row "ui" (cell "When " (fact "ui-paths") " change"))))
+```
+
+renders as:
+
+````markdown
+## Investigate
+
+Before writing:
+
+1. Read the code.
+2. Follow "Choosing the method".
+3. Run the probe:
+   ```sh
+   make probe
+   ```
+
+| Lens | When |
+|---|---|
+| security | Always |
+| ui | When `web/` change |
+````
+
+- `(ul item ...)` is a bulleted list and `(ol item ...)` a numbered one; `(ol :start 5 ...)`
+  numbers from 5, and every number must fit in nine digits. An item is one inline part, or
+  `(item part ... block ...)` for several parts followed by nested blocks. Continuation lines are
+  indented under the marker, and an item cannot contain a blank line.
+- Markdown joins two lists of the same kind even across a blank line, so a list cannot directly
+  follow another `ul` or `ol` of its kind; merge them or put text between them. Inside an item,
+  an `ol` that follows the item text or a list must start at 1, because Markdown reads any other
+  number as text of the line above, and a table cannot directly follow a list or another table.
+- `(code-block :language "sh" "code")` is a fenced code block; `:language` is optional. The fence
+  is three backticks, or one more than the longest run of backticks in the code.
+- `(table :columns (cell ...) (row cell ...) ...)` is a table. Every row has one cell per column.
+  A cell is one inline part, or `(cell part ...)` for several, and renders on one line with `|`
+  escaped.
+
+The generator ends the file with one newline, so a text block or code cannot be empty or start
+or end with a line break.
 
 ## Project
 

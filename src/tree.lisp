@@ -1,8 +1,5 @@
 (in-package #:prompt-generator)
 
-(defun split-path (path)
-  (uiop:split-string path :separator "/"))
-
 (defparameter *facts-file* "facts.json"
   "Where the project's facts are written, relative to the output root, for consumers such as Nix.")
 

@@ -16,6 +16,8 @@ data and refuses to write output until every one of them resolves.
 - Each document kind gets the frontmatter its loader needs, and a skill's `name` is its id.
 - A fact, a value shared with configuration, is defined once, used at least once, and exported
   as `facts.json`.
+- Lists, code blocks, tables, and links are written as forms, and text cannot hide Markdown
+  block syntax that would render differently from what the source shows.
 - Byte and line limits, and a total budget for the descriptions an agent loads up front.
 - Permissions marked as [rules](guide/rules.md) give one verdict in every situation, and the
   situations a project lists as exhaustive each have a rule.

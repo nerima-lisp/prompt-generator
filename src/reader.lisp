@@ -100,20 +100,142 @@ dimension once" id))
         ((operator-name-p item "REF") (parse-ref path item))
         ((operator-name-p item "FACT") (parse-fact-ref path item))
         ((operator-name-p item "RULE") (parse-rule path item))
+        ((operator-name-p item "LINK") (parse-link path item))
         (t nil)))
 
+(defun parse-inline-parts (path items context)
+  "Parse ITEMS as inline parts, rejecting anything else with a message naming CONTEXT."
+  (mapcar (lambda (item)
+            (or (parse-inline path item)
+                (source-fail path "~A: expected text, ref, fact, rule, or link, got ~S" context item)))
+          items))
+
+(defun url-p (string)
+  "True for an http or https URL without whitespace, angle brackets, backslashes, or unbalanced
+parentheses, which would end the Markdown link early."
+  (and (stringp string)
+       (or (uiop:string-prefix-p "https://" string) (uiop:string-prefix-p "http://" string))
+       (notany (lambda (char) (or (line-break-or-control-p char) (find char " <>\\"))) string)
+       (= (count #\( string) (count #\) string))))
+
+(defun parse-link (path form)
+  (let ((target (second form)))
+    (let ((target (cond ((url-p target) target)
+                        ((and (consp target) (assoc (first target) *kinds*)
+                              (stringp (second target)) (null (cddr target))
+                              (valid-id-p (first target) (second target)))
+                         (cons (first target) (second target)))
+                        (t (source-fail path "link ~S needs an http(s) URL or (<kind> \"<id>\") ~
+as its target" target))))
+          (parts (parse-inline-parts path (cddr form) "link text")))
+      (when (or (null parts) (some (lambda (part) (or (rule-p part) (link-p part))) parts))
+        (source-fail path "link ~S needs text without rules or links inside" form))
+      (make-link target parts))))
+
+(defun parse-cell (path item)
+  (if (operator-name-p item "CELL")
+      (parse-inline-parts path (rest item) "table cell")
+      (list (or (parse-inline path item)
+                (source-fail path "table cell ~S must be text, an inline form, or (cell ...)" item)))))
+
+(defun parse-table (path form)
+  (multiple-value-bind (options rows) (split-options path (rest form) '(:columns))
+    (let ((columns (getf options :columns)))
+      (unless (consp columns)
+        (source-fail path "table needs :columns, a list of header cells"))
+      (let ((columns (mapcar (lambda (cell) (parse-cell path cell)) columns)))
+        (make-table columns
+                    (mapcar (lambda (row)
+                              (unless (operator-name-p row "ROW")
+                                (source-fail path "table row ~S must be (row cell ...)" row))
+                              (let ((cells (mapcar (lambda (cell) (parse-cell path cell)) (rest row))))
+                                (unless (= (length cells) (length columns))
+                                  (source-fail path "table row ~S has ~D cells for ~D columns"
+                                               row (length cells) (length columns)))
+                                cells))
+                            rows))))))
+
+(defun language-p (value)
+  (and (stringp value) (plusp (length value))
+       (every (lambda (char) (and (< (char-code char) 128) (or (alphanumericp char) (find char "+-._#"))))
+              value)))
+
+(defun parse-code-block (path form)
+  (multiple-value-bind (options body) (split-options path (rest form) '(:language))
+    (let ((language (getf options :language)))
+      (unless (or (null language) (language-p language))
+        (source-fail path "code block language ~S must be one word of letters, digits, and +-._#"
+                     language))
+      (unless (and (= (length body) 1) (stringp (first body)) (plusp (length (first body))))
+        (source-fail path "code block needs one non-empty string, got ~S" body))
+      (make-code-block language (first body)))))
+
+(defun parse-list-item (path item)
+  "A bare inline part is an item of its own; (item part ... block ...) holds several parts and
+nested blocks."
+  (if (operator-name-p item "ITEM")
+      (multiple-value-bind (parts sections) (parse-body path (rest item))
+        (when sections
+          (source-fail path "list item ~S cannot hold a section" item))
+        (let ((inline (remove-if #'block-part-p parts))
+              (blocks (remove-if-not #'block-part-p parts)))
+          (unless inline
+            (source-fail path "list item ~S needs text before its blocks" item))
+          (unless (equal parts (append inline blocks))
+            (source-fail path "list item ~S has text after a block" item))
+          (loop for previous = :text then block
+                for block in blocks
+                do (when (and (item-list-p block) (item-list-ordered block)
+                              (/= (item-list-start block) 1)
+                              (or (eq previous :text) (item-list-p previous)))
+                     (source-fail path "list item ~S has an ol that does not start at 1 after text or a ~
+list; Markdown reads it as text of the line above" item))
+                   (when (and (table-p block) (or (table-p previous) (item-list-p previous)))
+                     (source-fail path "list item ~S has a table directly after a ~:[list~;table~], which ~
+Markdown would join without a blank line between them" item (table-p previous))))
+          (make-list-item inline blocks)))
+      (make-list-item (list (or (parse-inline path item)
+                                (source-fail path "list item ~S must be text, an inline form, or ~
+(item ...)" item)))
+                      '())))
+
+(defun parse-item-list (path form ordered)
+  (multiple-value-bind (options items)
+      (split-options path (rest form) (if ordered '(:start) '()))
+    (let ((start (getf options :start 1)))
+      (unless items
+        (source-fail path "~:[ul~;ol~] needs at least one item" ordered))
+      (unless (typep start `(integer 0 ,(- 1000000000 (length items))))
+        (source-fail path ":start ~S needs a non-negative integer that keeps every number within ~
+9 digits" start))
+      (make-item-list ordered start (mapcar (lambda (item) (parse-list-item path item)) items)))))
+
+(defun parse-block (path item)
+  (cond ((operator-name-p item "UL") (parse-item-list path item nil))
+        ((operator-name-p item "OL") (parse-item-list path item t))
+        ((operator-name-p item "CODE-BLOCK") (parse-code-block path item))
+        ((operator-name-p item "TABLE") (parse-table path item))
+        (t nil)))
+
+(defun same-kind-lists-p (a b)
+  (and (item-list-p a) (item-list-p b) (eq (item-list-ordered a) (item-list-ordered b))))
+
 (defun parse-body (path items)
-  "Split ITEMS into inline parts followed by sections. Text after a section would belong to
-that section in Markdown, so it is rejected instead of being moved."
+  "Split ITEMS into parts followed by sections. Text after a section would belong to that
+section in Markdown, so it is rejected instead of being moved."
   (let ((parts '()) (sections '()))
     (dolist (item items)
       (cond ((operator-name-p item "SECTION")
              (push (parse-section path item) sections))
             (t
-             (let ((part (or (parse-inline path item)
+             (let ((part (or (parse-block path item)
+                             (parse-inline path item)
                              (source-fail path "unexpected body item ~S" item))))
                (when sections
                  (source-fail path "text ~S follows a section; move it into a section" item))
+               (when (and parts (same-kind-lists-p (first parts) part))
+                 (source-fail path "~S directly follows a list of the same kind, and Markdown ~
+would join the two; merge them or put text between them" item))
                (push part parts)))))
     (values (nreverse parts) (nreverse sections))))
 

@@ -49,6 +49,7 @@ files that coding agents load."
    (:file "reader-test")
    (:file "validate-test")
    (:file "rule-test")
+   (:file "block-test")
    (:file "tree-test")
    (:file "cli-test"))
   :perform (test-op (operation system)

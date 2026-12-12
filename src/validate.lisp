@@ -82,18 +82,115 @@
     (list (format nil "~A is empty or starts or ends with a line break; blocks are separated by ~
 one blank line already" place))))
 
+(defun ordered-marker (line)
+  "The number and the position after a numbered-list marker such as \"12.\" at the start of
+LINE, or NIL."
+  (let ((digits (or (position-if-not #'digit-char-p line) (length line))))
+    (when (and (<= 1 digits 9) (< digits (length line)) (find (char line digits) ".)"))
+      (values (parse-integer line :end digits) (1+ digits)))))
+
+(defun blank-char-p (char)
+  (find char '(#\Space #\Tab)))
+
+(defun markdown-block-syntax (line first)
+  "What LINE would start in Markdown as a line of a text block, with the form that writes it
+instead, or NIL when it is an ordinary line. FIRST is true for a line that starts a paragraph;
+other lines continue one, which a numbered item interrupts only when it is numbered 1."
+  (let ((marks (remove-if #'blank-char-p line)))
+    (flet ((marker-p (end) (or (= end (length line)) (blank-char-p (char line end)))))
+      (cond ((zerop (length line)) nil)
+            ((blank-char-p (char line 0))
+             "an indented line, which Markdown may read as code or a list continuation")
+            ((and (find (char line 0) "-*+") (marker-p 1)) "a list item; write the list with (ul ...)")
+            ((multiple-value-bind (number end) (ordered-marker line)
+               (and end (marker-p end) (or first (= number 1))))
+             "a numbered item; write the list with (ol ...)")
+            ((or (uiop:string-prefix-p "~~~" line)
+                 (and (uiop:string-prefix-p "```" line)
+                      (let ((info (position #\` line :test-not #'char=)))
+                        (or (null info) (not (find #\` line :start info))))))
+             "a code fence; write the code with (code-block ...)")
+            ((or (char= (char line 0) #\|)
+                 (and (find #\- marks) (find-if (lambda (char) (find char "|:")) marks)
+                      (every (lambda (char) (find char "|:-")) marks)))
+             "a table row; write the table with (table ...)")
+            ((let ((hashes (or (position #\# line :test-not #'char=) (length line))))
+               (and (<= 1 hashes 6) (marker-p hashes)))
+             "a heading; write it with (section ...)")
+            ((char= (char line 0) #\>) "a block quote")
+            ((or (every (lambda (char) (char= char #\=)) marks)
+                 (every (lambda (char) (char= char #\-)) marks)
+                 (and (>= (length marks) 3) (find (char marks 0) "*_")
+                      (every (lambda (char) (char= char (char marks 0))) marks)))
+             "a thematic break or a heading underline")))))
+
+(defun text-errors (text place)
+  "Problems with TEXT, rendered from inline parts, as one block at PLACE."
+  (or (block-error text place)
+      (loop for line in (uiop:split-string text :separator '(#\Newline))
+            and previous = nil then line
+            for first = (or (null previous) (zerop (length previous)))
+            for syntax = (markdown-block-syntax line first)
+            when syntax
+              collect (format nil "~A: line ~S would render as ~A" place line syntax))))
+
+(defun item-errors (item place)
+  (let ((text (render-parts (list-item-parts item))))
+    (append (if (search (format nil "~%~%") text)
+                (list (format nil "~A has a blank line, which would end the list" place))
+                (text-errors text place))
+            (loop for block in (list-item-blocks item)
+                  append (block-part-errors block place)))))
+
+(defun block-part-errors (block place)
+  (etypecase block
+    (item-list
+     (loop for item in (item-list-items block)
+           for index from 1
+           append (item-errors item (format nil "~A, list item ~D" place index))))
+    (code-block
+     (block-error (code-block-text block) (format nil "~A, code block" place)))
+    (table
+     (loop for cell in (append (table-columns block) (reduce #'append (table-rows block)))
+           for text = (render-parts cell)
+           unless (notany #'line-break-or-control-p text)
+             collect (format nil "~A: table cell ~S is not one line" place text)))))
+
+(defun body-errors (parts place)
+  (loop for block in (body-blocks parts)
+        append (if (listp block)
+                   (text-errors (render-parts block) place)
+                   (block-part-errors block place))))
+
+(defun section-errors (sections level)
+  "Heading depth and sibling titles, which Markdown readers and anchors cannot tell apart."
+  (loop for (section . rest) on sections
+        append (append
+                (when (> level 6)
+                  (list (format nil "section ~S is a level-~D heading; Markdown stops at 6"
+                                (section-title section) level)))
+                (when (find (section-title section) rest :key #'section-title :test #'string=)
+                  (list (format nil "two sibling sections are titled ~S" (section-title section))))
+                (section-errors (section-children section) (1+ level)))))
+
 (defun block-errors (document)
   (let ((errors (when (document-preamble document)
-                  (block-error (render-parts (document-preamble document))
-                               "the text before the first section"))))
+                  (body-errors (document-preamble document) "the text before the first section"))))
     (walk-sections (lambda (section)
                      (when (section-body section)
                        (setf errors (append errors
-                                            (block-error (render-parts (section-body section))
+                                            (body-errors (section-body section)
                                                          (format nil "section ~S"
                                                                  (section-title section)))))))
                    (document-sections document))
-    errors))
+    (append errors (section-errors (document-sections document) 2))))
+
+(defun link-errors (document documents)
+  (loop for part in (document-parts document)
+        when (and (link-p part) (consp (link-target part))
+                  (not (find-document documents (car (link-target part)) (cdr (link-target part)))))
+          collect (format nil "link to missing ~(~A~) ~S"
+                          (car (link-target part)) (cdr (link-target part)))))
 
 (defun document-errors (document documents)
   (append
@@ -106,6 +203,7 @@ one blank line already" place))))
        (unless (find-document documents :skill skill)
          (list (format nil "reference belongs to missing skill ~S" skill)))))
    (ref-errors document documents)
+   (link-errors document documents)
    (fact-errors document)
    (block-errors document)
    (limit-errors document)))

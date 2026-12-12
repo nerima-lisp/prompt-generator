@@ -9,9 +9,11 @@
   "True when VALUE is a non-empty string without line breaks or control characters."
   (and (stringp value) (plusp (length value)) (notany #'line-break-or-control-p value)))
 
-;;; A document's body and every section body are lists of inline parts: strings, which are
-;;; Markdown copied verbatim, REFs, which render as the quoted title of a section, FACT-REFs,
-;;; which render a project fact, and RULEs, which render their own inline parts.
+;;; A document's body and every section body are lists of parts. Inline parts are strings, which
+;;; are Markdown copied verbatim, REFs, which render as the quoted title of a section, FACT-REFs,
+;;; which render a project fact, RULEs and LINKs, which hold inline parts of their own. A run of
+;;; consecutive inline parts renders as one text block. Block parts are ITEM-LISTs, CODE-BLOCKs,
+;;; and TABLEs; every block is separated from the next by one blank line.
 
 (defstruct (ref (:constructor make-ref (kind id title)))
   (kind nil :type keyword :read-only t)
@@ -34,6 +36,43 @@
   (verdict nil :type keyword :read-only t)
   (overrides '() :type list :read-only t)
   (body '() :type list :read-only t))
+
+(defstruct (link (:constructor make-link (target parts)))
+  ;; TARGET is a URL string, or (kind . id) for another document.
+  (target nil :read-only t)
+  (parts '() :type list :read-only t))
+
+(defstruct (item-list (:constructor make-item-list (ordered start items)))
+  (ordered nil :type boolean :read-only t)
+  (start 1 :type (integer 0) :read-only t)
+  (items '() :type list :read-only t))
+
+(defstruct (list-item (:constructor make-list-item (parts blocks)))
+  "One list item: inline parts, then blocks such as a nested list, indented under the marker."
+  (parts '() :type list :read-only t)
+  (blocks '() :type list :read-only t))
+
+(defstruct (code-block (:constructor make-code-block (language text)))
+  (language nil :type (or null string) :read-only t)
+  (text "" :type string :read-only t))
+
+(defstruct (table (:constructor make-table (columns rows)))
+  ;; COLUMNS is a list of cells and ROWS a list of lists of cells; a cell is a list of inline parts.
+  (columns '() :type list :read-only t)
+  (rows '() :type list :read-only t))
+
+(defun block-part-p (part)
+  (or (item-list-p part) (code-block-p part) (table-p part)))
+
+(defun part-children (part)
+  "The parts nested directly inside PART."
+  (typecase part
+    (rule (rule-body part))
+    (link (link-parts part))
+    (item-list (loop for item in (item-list-items part)
+                     append (append (list-item-parts item) (list-item-blocks item))))
+    (table (loop for cell in (append (table-columns part) (reduce #'append (table-rows part)))
+                 append cell))))
 
 (defstruct (section (:constructor make-section (title body children)))
   (title "" :type string :read-only t)
@@ -92,6 +131,9 @@ also accepts :max-bytes and :max-lines.")
   (let ((slash (position #\/ id)))
     (values (subseq id 0 slash) (subseq id (1+ slash)))))
 
+(defun split-path (path)
+  (uiop:split-string path :separator "/"))
+
 (defun output-path-for (kind id)
   (ecase kind
     (:instructions (format nil "instructions/~A.md" id))
@@ -129,13 +171,12 @@ also accepts :max-bytes and :max-lines.")
     (walk-sections function (section-children section))))
 
 (defun document-parts (document)
-  "Every inline part of DOCUMENT in output order, each rule followed by the parts of its body."
+  "Every part of DOCUMENT in output order, each followed by the parts nested inside it."
   (let ((parts '()))
-    (flet ((add (list)
-             (dolist (part list)
-               (push part parts)
-               (when (rule-p part)
-                 (dolist (inner (rule-body part)) (push inner parts))))))
+    (labels ((add (list)
+               (dolist (part list)
+                 (push part parts)
+                 (add (part-children part)))))
       (add (document-preamble document))
       (walk-sections (lambda (section) (add (section-body section))) (document-sections document)))
     (nreverse parts)))
