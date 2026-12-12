@@ -14,30 +14,37 @@ Exit status: 0 success, 1 invalid sources or stale output, 2 usage error.")
     (format stream "~A~%" problem))
   (format stream "~D problem~:P~%" (length problems)))
 
+(defun directory-argument (string)
+  "The directory STRING names, with * and [ taken literally as in a shell argument."
+  (uiop:parse-native-namestring (if (uiop:string-suffix-p string "/") string (format nil "~A/" string))))
+
 (defun run (arguments &key (stdout *standard-output*) (stderr *error-output*))
   "Run the command line ARGUMENTS and return the exit status."
-  (destructuring-bind (&optional command (source "src") (output ".") &rest extra) arguments
-    (cond
-      ((member command '("-h" "--help" "help") :test #'equal)
-       (format stdout "~A~%" *usage*)
-       0)
-      ((or extra (not (member command '("generate" "check") :test #'equal)))
-       (format stderr "~A~%" *usage*)
-       2)
-      ((not (uiop:directory-exists-p source))
-       (format stderr "source directory not found: ~A~%" source)
-       2)
-      ((string= command "generate")
-       (multiple-value-bind (changes problems) (generate-tree source output)
-         (cond (problems (report-problems problems stderr) 1)
-               (t (loop for (action path) in changes
-                        do (format stdout "~(~A~) ~A~%" action path))
-                  (format stdout "~D change~:P~%" (length changes))
-                  0))))
-      (t
-       (let ((problems (check-tree source output)))
-         (cond (problems (report-problems problems stderr) 1)
-               (t (format stdout "output is current~%") 0)))))))
+  (destructuring-bind (&optional command (source-argument "src") (output-argument ".") &rest extra)
+      arguments
+    (let ((source (directory-argument source-argument))
+          (output (directory-argument output-argument)))
+      (cond
+        ((member command '("-h" "--help" "help") :test #'equal)
+         (format stdout "~A~%" *usage*)
+         0)
+        ((or extra (not (member command '("generate" "check") :test #'equal)))
+         (format stderr "~A~%" *usage*)
+         2)
+        ((not (uiop:directory-exists-p source))
+         (format stderr "source directory not found: ~A~%" source-argument)
+         2)
+        ((string= command "generate")
+         (multiple-value-bind (changes problems) (generate-tree source output)
+           (cond (problems (report-problems problems stderr) 1)
+                 (t (loop for (action path) in changes
+                          do (format stdout "~(~A~) ~A~%" action path))
+                    (format stdout "~D change~:P~%" (length changes))
+                    0))))
+        (t
+         (let ((problems (check-tree source output)))
+           (cond (problems (report-problems problems stderr) 1)
+                 (t (format stdout "output is current~%") 0))))))))
 
 (defun main ()
   (uiop:quit (handler-case (run (uiop:command-line-arguments))

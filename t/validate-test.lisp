@@ -32,6 +32,21 @@
   (it "rejects two documents with the same output path"
     (expect (problems *target* *target*) :to-satisfy (mentions "skills/testing/SKILL.md is also generated")))
 
+  (it "rejects output paths that differ only in case"
+    (expect (problems "(agent \"Explore\" :description \"d\")" "(agent \"explore\" :description \"d\")")
+            :to-satisfy (mentions "agents/explore.md is also generated")))
+
+  (it-each (("(instructions \"C\" \"Body.
+\")" "the text before the first section")
+            ("(instructions \"C\" \"
+Body.\")" "the text before the first section")
+            ("(instructions \"C\" (section \"A\" \"\"))" "section \"A\"")
+            ("(instructions \"C\" (section \"A\" \"t
+\") (section \"B\" \"u\"))" "section \"A\""))
+      "rejects a block with a stray line break in ~S"
+      (text fragment)
+    (expect (problems text) :to-satisfy (mentions fragment)))
+
   (it "enforces :max-bytes and :max-lines on the rendered text at the boundary"
     (let ((body (make-string 9 :initial-element #\x)))
       ;; Renders as 9 bytes plus a newline: 10 bytes on 1 line.

@@ -2,7 +2,8 @@
 
 A source file holds exactly one form. The generator reads it with the Lisp reader and
 `*read-eval*` bound to false, so `#.` is rejected rather than evaluated, and symbols are
-interned in a package of their own.
+interned in a package of their own. `#n=` labels and dotted lists are rejected too, so a source
+is always a finite tree of proper lists.
 
 ## Documents
 
@@ -32,17 +33,24 @@ The generator writes the frontmatter fields each kind needs, in this order:
 - command: `argument-hint`, `description`
 - agent: `name` (`:name`, or else the id), `description`
 
-`:frontmatter` appends further fields as `("key" value)` entries. A value is a string, `:true`,
-`:false`, an integer, or a nested list of entries:
+`:frontmatter` appends further fields as `("key" value)` entries. A key starts with a letter and
+holds only letters, digits, `-`, and `_`; keys within one list are distinct and cannot repeat a
+field the generator already writes. A value is a one-line string, `:true`, `:false`, an integer,
+or a nested list of entries:
 
 ```lisp
 :frontmatter (("model" "claude-sonnet-5-5")
               ("metadata" (("version" "1.2.0"))))
 ```
 
-A string is written plain unless YAML would read it differently, in which case it is written in
-double quotes. A string that starts with `[` stays plain, because Claude Code documents argument
-hints in that form (`argument-hint: [message]`).
+A string is written plain unless YAML 1.1 or 1.2 could read it as something else, in which case
+it is written in double quotes. Strings that start with a digit, a sign, a dot, or a YAML
+indicator such as `[` are always quoted. The one exception is an `argument-hint` that is a single
+bracketed word, such as `[message]`, which stays plain because Claude Code documents argument
+hints in that form.
+
+Descriptions, `:argument-hint`, `:name`, `:title`, and section titles are one line: they cannot
+contain a line break, a tab, or another control character.
 
 A reference has no frontmatter; `:title` becomes its level-one heading.
 
@@ -62,7 +70,8 @@ Inline parts are concatenated without separators:
   document must have exactly one section with that title.
 - `(fact "name")` renders a project fact; see [Facts](facts.md).
 
-The generator separates blocks with one blank line and ends the file with one newline.
+The generator separates blocks with one blank line and ends the file with one newline, so the
+text of a block cannot be empty or start or end with a line break.
 
 ## Project
 

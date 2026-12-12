@@ -1,5 +1,14 @@
 (in-package #:prompt-generator)
 
+(defun line-break-or-control-p (char)
+  "True for a control character or a character that YAML or Markdown may treat as a line break."
+  (let ((code (char-code char)))
+    (or (< code #x20) (= code #x7F) (= code #x85) (= code #x2028) (= code #x2029))))
+
+(defun one-line-text-p (value)
+  "True when VALUE is a non-empty string without line breaks or control characters."
+  (and (stringp value) (plusp (length value)) (notany #'line-break-or-control-p value)))
+
 ;;; A document's body and every section body are lists of inline parts: strings, which are
 ;;; Markdown copied verbatim, REFs, which render as the quoted title of a section, and FACT-REFs,
 ;;; which render a project fact.

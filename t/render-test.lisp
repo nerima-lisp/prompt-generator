@@ -4,11 +4,20 @@
   "Read back a scalar written by YAML-SCALAR: unescape a double-quoted string, else keep it."
   (if (and (plusp (length text)) (char= (char text 0) #\"))
       (with-output-to-string (out)
-        (loop with escaped = nil
-              for char across (subseq text 1 (1- (length text)))
-              do (cond (escaped (write-char char out) (setf escaped nil))
-                       ((char= char #\\) (setf escaped t))
-                       (t (write-char char out)))))
+        (loop with body = (subseq text 1 (1- (length text)))
+              with index = 0
+              while (< index (length body))
+              do (let ((char (char body index)))
+                   (cond ((char/= char #\\) (write-char char out) (incf index))
+                         (t (let ((escape (char body (1+ index))))
+                              (case escape
+                                (#\n (write-char #\Newline out) (incf index 2))
+                                (#\u (write-char (code-char (parse-integer body :start (+ index 2)
+                                                                                :end (+ index 6)
+                                                                                :radix 16))
+                                                  out)
+                                     (incf index 6))
+                                (t (write-char escape out) (incf index 2)))))))))
       text))
 
 (describe "render-document"
@@ -40,6 +49,15 @@ See \"Property strength\".
 
 Each variant breaks one rule.
 "))
+
+  (it-each (("[question]" "[question]")
+            ("add [tag] | list" "add [tag] | list")
+            ("[a, b]" "\"[a, b]\"")
+            ("[a] more" "\"[a] more\""))
+      "writes the argument hint ~S as ~S"
+      (hint expected)
+    (expect (render (format nil "(command \"c\" :argument-hint ~S :description \"d\" \"Body.\")" hint))
+            :to-satisfy (lambda (text) (search (format nil "argument-hint: ~A~%" expected) text))))
 
   (it "puts a command's argument hint first and leaves a bracketed hint plain"
     (expect (render "(command \"ask\" :argument-hint \"[question]\" :description \"Answer: briefly.\"
@@ -77,17 +95,28 @@ Be brief.
 
 (describe "yaml-scalar"
   (it-each (("plain text" "plain text")
-            ("[question]" "[question]")
+            ("[question]" "\"[question]\"")
             ("a: b" "\"a: b\"")
             ("trailing:" "\"trailing:\"")
             ("x #y" "\"x #y\"")
             ("-x" "\"-x\"")
             ("4.1.0" "\"4.1.0\"")
             ("true" "\"true\"")
-            ("say \"hi\": now" "\"say \\\"hi\\\": now\""))
+            ("say \"hi\": now" "\"say \\\"hi\\\": now\"")
+            ("[WIP] fix it" "\"[WIP] fix it\"")
+            ("12:30" "\"12:30\"")
+            ("0x1F" "\"0x1F\"")
+            (".inf" "\".inf\"")
+            ("Y" "\"Y\"")
+            ("a
+b" "\"a\\nb\""))
       "writes ~S as ~S"
       (value expected)
     (expect (yaml-scalar value) :to-equal expected))
+
+  (it "escapes a carriage return and a tab, which YAML would read as a break or separator"
+    (expect (yaml-scalar (format nil "a~Cb" #\Return)) :to-equal "\"a\\u000Db\"")
+    (expect (yaml-scalar (format nil "tab~C: x" #\Tab)) :to-equal "\"tab\\u0009: x\""))
 
   (it-each ((:true "true") (:false "false") (3 "3"))
       "writes ~S as ~S"
@@ -95,12 +124,15 @@ Be brief.
     (expect (yaml-scalar value) :to-equal expected))
 
   (it-property "reads back every string it writes"
-      ((value (gen-string :min-length 1 :max-length 12 :alphabet "ab1.: #\"\\-[]")))
+      ((value (gen-string :min-length 1 :max-length 12
+                          :alphabet (format nil "ab1.: #\"\\-[]~C~C~C" #\Newline #\Return #\Tab))))
     (let ((text (yaml-scalar value)))
       (expect (yaml-decode text) :to-equal value)
+      (expect (find-if (lambda (char) (member char '(#\Newline #\Return #\Tab))) text) :to-be nil)
       (when (string= text value)
         (expect (search ": " text) :to-be nil)
-        (expect (search " #" text) :to-be nil)))))
+        (expect (search " #" text) :to-be nil)
+        (expect (find (char text 0) "[]{}-0123456789.") :to-be nil)))))
 
 (describe "section headings"
   (it-property "follow the source tree in order and at its depth"

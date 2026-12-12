@@ -75,6 +75,26 @@
               collect (format nil "~@[~A: ~]fact ~S is not used by any document"
                               (project-source-path project) name)))))
 
+(defun block-error (text place)
+  (when (or (zerop (length text))
+            (char= (char text 0) #\Newline)
+            (char= (char text (1- (length text))) #\Newline))
+    (list (format nil "~A is empty or starts or ends with a line break; blocks are separated by ~
+one blank line already" place))))
+
+(defun block-errors (document)
+  (let ((errors (when (document-preamble document)
+                  (block-error (render-parts (document-preamble document))
+                               "the text before the first section"))))
+    (walk-sections (lambda (section)
+                     (when (section-body section)
+                       (setf errors (append errors
+                                            (block-error (render-parts (section-body section))
+                                                         (format nil "section ~S"
+                                                                 (section-title section)))))))
+                   (document-sections document))
+    errors))
+
 (defun document-errors (document documents)
   (append
    (let ((source (document-source-path document)))
@@ -87,6 +107,7 @@
          (list (format nil "reference belongs to missing skill ~S" skill)))))
    (ref-errors document documents)
    (fact-errors document)
+   (block-errors document)
    (limit-errors document)))
 
 (defun budget-errors (documents project)
@@ -100,7 +121,9 @@
                         (project-source-path project) used budget)))))))
 
 (defun duplicate-errors (documents)
-  (let ((seen (make-hash-table :test #'equal)) (errors '()))
+  "Output paths that collide, compared case-insensitively because macOS and Windows file systems
+are case-insensitive by default."
+  (let ((seen (make-hash-table :test #'equalp)) (errors '()))
     (dolist (document documents)
       (let* ((path (document-output-path document))
              (previous (gethash path seen)))

@@ -75,33 +75,43 @@ that section in Markdown, so it is rejected instead of being moved."
 
 (defun parse-section (path form)
   (let ((title (second form)))
-    (unless (and (stringp title) (plusp (length title)) (not (find #\Newline title)))
+    (unless (one-line-text-p title)
       (source-fail path "section ~S needs a one-line title string" form))
     (multiple-value-bind (parts sections) (parse-body path (cddr form))
       (make-section title parts sections))))
 
+(defun frontmatter-key-p (key)
+  (and (stringp key) (plusp (length key)) (alpha-char-p (char key 0))
+       (every (lambda (char) (or (alphanumericp char) (find char "_-"))) key)))
+
 (defun frontmatter-value-p (value)
-  (or (stringp value) (member value (quote (:true :false))) (integerp value) (frontmatter-entries-p value)))
+  (or (and (stringp value) (notany #'line-break-or-control-p value))
+      (member value '(:true :false))
+      (integerp value)
+      (frontmatter-entries-p value)))
 
 (defun frontmatter-entries-p (entries)
+  "True when ENTRIES is a proper list of (\"key\" value) entries with distinct, plain keys."
   (and (consp entries)
        (every (lambda (entry)
-                (and (consp entry) (stringp (first entry)) (consp (rest entry))
+                (and (consp entry) (frontmatter-key-p (first entry)) (consp (rest entry))
                      (null (cddr entry)) (frontmatter-value-p (second entry))))
-              entries)))
+              entries)
+       (= (length entries)
+          (length (remove-duplicates entries :key #'first :test #'string=)))))
 
 (defun check-option-values (path options)
   (loop for (key value) on options by #'cddr
         do (ecase key
              ((:description :argument-hint :name :title)
-              (unless (and (stringp value) (plusp (length value)) (not (find #\Newline value)))
+              (unless (one-line-text-p value)
                 (source-fail path "option ~S needs a non-empty one-line string" key)))
              ((:max-bytes :max-lines)
               (unless (typep value '(integer 1))
                 (source-fail path "option ~S needs a positive integer" key)))
              (:frontmatter
               (unless (frontmatter-entries-p value)
-                (source-fail path ":frontmatter needs a list of (\"key\" value) entries"))))))
+                (source-fail path ":frontmatter needs a list of (\"key\" value) entries with distinct keys made of letters, digits, - and _, and one-line strings"))))))
 
 (defun parse-document (path kind form)
   (let ((id (second form)))
@@ -113,8 +123,13 @@ that section in Markdown, so it is rejected instead of being moved."
           (source-fail path "~(~A~) ~S is missing the required option ~S" kind id key)))
       (check-option-values path options)
       (multiple-value-bind (preamble sections) (parse-body path body)
-        (%make-document :kind kind :id id :options options :preamble preamble
-                        :sections sections :source-path path)))))
+        (let* ((document (%make-document :kind kind :id id :options options :preamble preamble
+                                         :sections sections :source-path path))
+               (keys (mapcar #'first (document-frontmatter document)))
+               (repeated (find-if (lambda (key) (> (count key keys :test #'string=) 1)) keys)))
+          (when repeated
+            (source-fail path ":frontmatter sets ~S, which the document already sets" repeated))
+          document)))))
 
 (defun fact-value-p (value)
   (or (and (stringp value) (plusp (length value)))
@@ -153,14 +168,36 @@ that section in Markdown, so it is rejected instead of being moved."
           (t (source-fail path "expected a document form such as (skill \"<id>\" ...), got ~S"
                           form)))))
 
+(defun proper-tree-p (form)
+  "True when every list in FORM is a proper list."
+  (or (atom form)
+      (do ((tail form (cdr tail)))
+          ((atom tail) (null tail))
+        (unless (proper-tree-p (car tail))
+          (return nil)))))
+
+(defun source-readtable (path)
+  "The standard readtable without #= and ##, which would let a source build circular data."
+  (let ((readtable (copy-readtable nil)))
+    (dolist (char '(#\= #\#) readtable)
+      (set-dispatch-macro-character
+       #\# char
+       (lambda (stream subchar argument)
+         (declare (ignore stream argument))
+         (source-fail path "#~A is not allowed in a source" subchar))
+       readtable))))
+
 (defun read-forms (stream path)
   (with-standard-io-syntax
     (let ((*read-eval* nil)
+          (*readtable* (source-readtable path))
           (*package* (find-package '#:prompt-generator.source))
           (eof (gensym)))
       (handler-case
           (loop for form = (read stream nil eof)
                 until (eq form eof)
+                unless (proper-tree-p form)
+                  do (source-fail path "a dotted list is not allowed in a source")
                 collect form)
         (reader-error (condition)
           (source-fail path "cannot read source: ~A" condition))
@@ -169,8 +206,10 @@ that section in Markdown, so it is rejected instead of being moved."
 
 (defun read-source-file (file &optional (label (namestring file)))
   "Read the single form in FILE, labeling errors with LABEL."
-  (let ((forms (with-open-file (stream file :external-format :utf-8)
-                 (read-forms stream label))))
+  (let ((forms (handler-case (with-open-file (stream file :external-format :utf-8)
+                               (read-forms stream label))
+                 (source-error (condition) (error condition))
+                 (error (condition) (source-fail label "cannot read source: ~A" condition)))))
     (unless (= (length forms) 1)
       (source-fail label "a source file holds exactly one form, found ~D" (length forms)))
     (parse-form (first forms) label)))

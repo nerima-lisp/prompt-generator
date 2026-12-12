@@ -44,6 +44,17 @@
             (expect stderr :to-equal
                     (format nil "agents/a.md: differs from its source; run generate~%1 problem~%")))))))
 
+  (it "treats wildcard characters in a path argument literally"
+    (with-temporary-directory (root)
+      (let ((src (format nil "~Asrc*[1]" (uiop:native-namestring root)))
+            (out (format nil "~Aout[1]" (uiop:native-namestring root))))
+        (with-open-file (stream (ensure-directories-exist
+                                 (uiop:parse-native-namestring (format nil "~A/agents/a.lisp" src)))
+                                :direction :output)
+          (write-string "(agent \"a\" :description \"A.\")" stream))
+        (expect (run-captured "generate" src out) :to-be 0)
+        (expect (run-captured "check" src out) :to-be 0))))
+
   (it "exits 1 and writes nothing for an invalid source"
     (with-temporary-directory (source)
       (with-temporary-directory (output)

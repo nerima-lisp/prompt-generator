@@ -24,12 +24,27 @@ lines\"))" "one-line title")
             ("(skill \"x\" :description \"d\" (ref :page \"x\" \"T\"))" "malformed ref")
             ("(skill \"x\" :description \"d\" 42)" "unexpected body item")
             ("(page \"x\")" "expected a document form")
-            ("(project :description-budget -1)" "non-negative integer"))
+            ("(project :description-budget -1)" "non-negative integer")
+            ("(skill \"x\" :description \"d\" :frontmatter ((\"k: 1 allowed-tools\" \"v\")))" ":frontmatter needs")
+            ("(skill \"x\" :description \"d\" :frontmatter ((\"k\" \"v\") (\"k\" \"w\")))" ":frontmatter needs")
+            ("(skill \"x\" :description \"d\" :frontmatter ((\"k\" \"a
+b\")))" ":frontmatter needs")
+            ("(skill \"x\" :description \"d\" :frontmatter ((\"name\" \"other\")))" "already sets")
+            ("(command \"c\" :argument-hint \"[a]\" :description \"d\" :frontmatter ((\"argument-hint\" \"x\")))" "already sets")
+            ("(skill \"x\" :description \"d\" . \"s\")" "dotted list")
+            ("(skill \"x\" :description \"d\" #1=(section \"A\" #1#))" "#= is not allowed"))
       "rejects ~S"
       (text fragment)
     (let ((condition (source-condition text)))
       (expect condition :to-be-type-of 'source-error)
       (expect (search fragment (princ-to-string condition)) :to-be-truthy)))
+
+  (it "rejects a carriage return, a tab, or a line separator in a description or a section title"
+    (dolist (char (list #\Return #\Tab (code-char #x2028)))
+      (expect (source-condition (format nil "(skill \"x\" :description \"a~Cb\")" char))
+              :to-be-type-of 'source-error)
+      (expect (source-condition (format nil "(skill \"x\" :description \"d\" (section \"a~Cb\"))" char))
+              :to-be-type-of 'source-error)))
 
   (it "never evaluates #. in a source"
     (expect (source-condition "(skill \"x\" :description #.(error \"evaluated\"))")
@@ -43,6 +58,21 @@ lines\"))" "one-line title")
       (multiple-value-bind (documents project) (load-sources root)
         (expect (mapcar #'document-source-path documents) :to-equal '("skills/a/SKILL.lisp"))
         (expect (prompt-generator::project-description-budget project) :to-be 10))))
+
+  (it-each (("invalid UTF-8" #(40 112 114 111 106 101 99 116 32 34 255 34 41))
+            ("a symbol in a locked package" "(project :facts ((\"a\" cl::prompt-generator-unbound)))"))
+      "reports ~A as a source error naming the file"
+      (label content)
+    (declare (ignore label))
+    (with-temporary-directory (root)
+      (let ((file (merge-pathnames "project.lisp" root)))
+        (if (stringp content)
+            (write-file root "project.lisp" content)
+            (with-open-file (out file :direction :output :element-type '(unsigned-byte 8))
+              (write-sequence content out)))
+        (expect (handler-case (load-sources root) (source-error (c) (princ-to-string c)))
+                :to-satisfy (lambda (message)
+                              (and (stringp message) (search "project.lisp" message)))))))
 
   (it "rejects a file with two forms and a second project"
     (with-temporary-directory (root)

@@ -1,23 +1,29 @@
 (in-package #:prompt-generator)
 
-(defparameter *yaml-reserved-words* '("true" "false" "null" "yes" "no" "on" "off" "~"))
-
-(defun yaml-number-like-p (string)
-  (and (some #'digit-char-p string)
-       (every (lambda (char) (or (digit-char-p char) (find char ".+-_eE"))) string)))
+(defparameter *yaml-reserved-words*
+  '("true" "false" "null" "yes" "no" "on" "off" "y" "n" "~")
+  "Plain scalars that YAML 1.1 or 1.2 resolves to a boolean or null, compared case-insensitively.")
 
 (defun yaml-plain-safe-p (string)
-  "True when STRING reads back as the same string written as a YAML plain scalar. A leading
-#\\[ is allowed: Claude Code documents argument hints such as `argument-hint: [message]` unquoted."
+  "True when STRING reads back as the same string written as a YAML plain scalar. A value that
+starts with a digit, a sign, or a dot is quoted so that no YAML version resolves it to a number."
   (and (plusp (length string))
-       (not (find (char string 0) "{}&*!|>'\"%@`,?:-#"))
-       (not (find (char string 0) " "))
+       (not (find (char string 0) "{}[]&*!|>'\"%@`,?:-#+.0123456789 "))
        (not (find (char string (1- (length string))) " :"))
        (not (search ": " string))
        (not (search " #" string))
-       (not (find #\Newline string))
-       (not (yaml-number-like-p string))
+       (notany #'line-break-or-control-p string)
        (not (member string *yaml-reserved-words* :test #'string-equal))))
+
+(defun yaml-quoted (string)
+  (with-output-to-string (out)
+    (write-char #\" out)
+    (loop for char across string
+          do (cond ((find char "\\\"") (write-char #\\ out) (write-char char out))
+                   ((char= char #\Newline) (write-string "\\n" out))
+                   ((line-break-or-control-p char) (format out "\\u~4,'0X" (char-code char)))
+                   (t (write-char char out))))
+    (write-char #\" out)))
 
 (defun yaml-scalar (value)
   "The YAML text for a frontmatter scalar VALUE."
@@ -25,15 +31,18 @@
     ((eql :true) "true")
     ((eql :false) "false")
     (integer (format nil "~D" value))
-    (string
-     (if (yaml-plain-safe-p value)
-         value
-         (with-output-to-string (out)
-           (write-char #\" out)
-           (loop for char across value
-                 do (when (find char "\\\"") (write-char #\\ out))
-                    (write-char char out))
-           (write-char #\" out))))))
+    (string (if (yaml-plain-safe-p value) value (yaml-quoted value)))))
+
+(defun argument-hint-scalar (hint)
+  "Claude Code documents a bracketed argument hint unquoted, as in `argument-hint: [message]`, so
+a hint that is one bracketed word stays plain."
+  (if (and (char= (char hint 0) #\[)
+           (char= (char hint (1- (length hint))) #\])
+           (= 1 (count #\[ hint) (count #\] hint))
+           (not (find #\, hint))
+           (yaml-plain-safe-p (subseq hint 1 (1- (length hint)))))
+      hint
+      (yaml-scalar hint)))
 
 (defun write-frontmatter-entries (entries stream indent)
   (dolist (entry entries)
@@ -41,7 +50,10 @@
       (if (consp value)
           (progn (format stream "~vA~A:~%" indent "" key)
                  (write-frontmatter-entries value stream (+ indent 2)))
-          (format stream "~vA~A: ~A~%" indent "" key (yaml-scalar value))))))
+          (format stream "~vA~A: ~A~%" indent "" key
+                  (if (and (zerop indent) (string= key "argument-hint"))
+                      (argument-hint-scalar value)
+                      (yaml-scalar value)))))))
 
 (defun render-fact (name)
   "A string fact as written; a list fact as code spans separated by commas. An undefined fact
