@@ -127,7 +127,7 @@ after the closing one. Straight double quotes pair in order; curly quotes pair o
           (push (list open (1+ close)) spans)
           (setf index (1+ close)))))))
 
-(defun mention-message (document entry)
+(defun mention-message (entry)
   (destructuring-bind (target . title) entry
     (format nil "names section ~S of ~A in plain text; write (ref :~(~A~) ~S ~S)"
             title (document-label target) (document-kind target) (document-id target) title)))
@@ -149,13 +149,13 @@ writes bare, in its plain text."
                    (loop for (start end) in (quoted-spans text)
                          for entries = (gethash (normalized (subseq text (1+ start) (1- end))) index)
                          when entries
-                           do (push (mention-message document (mention-target document entries))
+                           do (push (mention-message (mention-target document entries))
                                     errors)
                               (fill remaining #\Space :start start :end end))
                    (loop for (key . entries) in bare
                          do (dolist (position (whole-word-positions key remaining))
                               (declare (ignore position))
-                              (push (mention-message document (mention-target document entries))
+                              (push (mention-message (mention-target document entries))
                                     errors)))
                    (nreverse errors)))))
 
@@ -353,3 +353,4 @@ avoids: ~A; use ~{~S~^ or ~}" (document-label document) alias (label-set-name se
                      (/= 1 (count-if #'glossary-p forms)))
              collect (format nil "~@[~A: ~]label set ~S has definitions, so exactly one ~
 (glossary ~S) must render them; found ~D" prefix name name (count-if #'glossary-p forms))))))
+
