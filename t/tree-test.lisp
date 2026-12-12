@@ -1,0 +1,115 @@
+(in-package #:prompt-generator/test)
+
+(defun write-sources (root &rest entries)
+  (loop for (path text) on entries by #'cddr
+        do (write-file root path text)))
+
+(defmacro with-project ((source output) &body body)
+  `(with-temporary-directory (,source)
+     (with-temporary-directory (,output)
+       ,@body)))
+
+(describe "managed-output-p"
+  (it-each (("skills/a/SKILL.md" t)
+            ("skills/a/references/b.md" t)
+            ("commands/a/SKILL.md" t)
+            ("agents/a.md" t)
+            ("output-styles/a.md" t)
+            ("instructions/CLAUDE.md" t)
+            ("facts.json" t)
+            ("README.md" nil)
+            ("skills/a/scripts/run.md" nil)
+            ("skills/a/notes.md" nil)
+            ("agents/a.txt" nil)
+            ("docs/agents/a.md" nil))
+      "classifies ~A as ~A"
+      (path expected)
+    (expect (and (managed-output-p path) t) :to-be expected)))
+
+(describe "generate-tree"
+  (it "writes each document, then reports nothing to change on a second run"
+    (with-project (source output)
+      (write-sources source
+                     "skills/a/SKILL.lisp" "(skill \"a\" :description \"A.\" (section \"S\" \"Text.\"))"
+                     "agents/b.lisp" "(agent \"b\" :description \"B.\" (ref :skill \"a\" \"S\"))")
+      (multiple-value-bind (changes problems) (generate-tree source output)
+        (expect problems :to-equal '())
+        ;; Sources load in path order, so agents/ comes before skills/.
+        (expect changes :to-equal '((:write "agents/b.md") (:write "skills/a/SKILL.md"))))
+      (expect (read-file output "agents/b.md")
+              :to-equal (format nil "---~%name: b~%description: B.~%---~%~%\"S\"~%"))
+      (expect (generate-tree source output) :to-equal '())))
+
+  (it "deletes managed files no source produces and keeps unmanaged ones"
+    (with-project (source output)
+      (write-sources source "agents/b.lisp" "(agent \"b\" :description \"B.\")")
+      (write-file output "agents/old.md" "stale")
+      (write-file output "README.md" "keep")
+      (write-file output "skills/a/scripts/run.md" "keep")
+      (expect (generate-tree source output)
+              :to-equal '((:write "agents/b.md") (:delete "agents/old.md")))
+      (expect (read-file output "agents/old.md") :to-be nil)
+      (expect (read-file output "README.md") :to-equal "keep")
+      (expect (read-file output "skills/a/scripts/run.md") :to-equal "keep")))
+
+  (it "writes nothing when a source has a problem"
+    (with-project (source output)
+      (write-sources source "agents/b.lisp" "(agent \"b\" :description \"B.\" (ref :skill \"x\" \"S\"))")
+      (write-file output "agents/old.md" "stale")
+      (multiple-value-bind (changes problems) (generate-tree source output)
+        (expect changes :to-equal '())
+        (expect problems :to-satisfy (mentions "ref to missing skill")))
+      (expect (read-file output "agents/old.md") :to-equal "stale")))
+
+  (it "rejects a source whose path does not mirror its output"
+    (with-project (source output)
+      (write-sources source "elsewhere.lisp" "(agent \"b\" :description \"B.\")")
+      (expect (nth-value 1 (generate-tree source output))
+              :to-satisfy (mentions "source path should be agents/b.lisp")))))
+
+(describe "facts"
+  (it "renders a list fact as code spans and writes facts.json"
+    (with-project (source output)
+      (write-sources source
+                     "project.lisp" "(project :facts ((\"owners\" (\"a\" \"b-c\")) (\"prefix\" \"ALLOW=1\")))"
+                     "instructions/CLAUDE.lisp"
+                     "(instructions \"CLAUDE\" \"Owners (\" (fact \"owners\") \"); use \" (fact \"prefix\") \".\")")
+      (expect (nth-value 1 (generate-tree source output)) :to-equal '())
+      (expect (read-file output "instructions/CLAUDE.md")
+              :to-equal (format nil "Owners (`a`, `b-c`); use ALLOW=1.~%"))
+      (expect (read-file output "facts.json")
+              :to-equal (format nil "{~%  \"owners\": [\"a\", \"b-c\"],~%  \"prefix\": \"ALLOW=1\"~%}~%"))))
+
+  (it "escapes JSON strings"
+    (expect (render-facts-json '(("q" "a\"b\\c")))
+            :to-equal (format nil "{~%  \"q\": \"a\\\"b\\\\c\"~%}~%")))
+
+  (it "reports an undefined fact and an unused fact"
+    (with-project (source output)
+      (write-sources source
+                     "project.lisp" "(project :facts ((\"unused\" \"x\")))"
+                     "agents/b.lisp" "(agent \"b\" :description \"B.\" (fact \"missing\"))")
+      (let ((problems (nth-value 1 (generate-tree source output))))
+        (expect problems :to-satisfy (mentions "fact \"missing\" is not defined"))
+        (expect problems :to-satisfy (mentions "fact \"unused\" is not used")))))
+
+  (it "rejects a fact defined twice or with an empty value"
+    (expect (source-condition "(project :facts ((\"a\" \"x\") (\"a\" \"y\")))")
+            :to-satisfy (lambda (c) (search "defined twice" (princ-to-string c))))
+    (expect (source-condition "(project :facts ((\"a\" ())))")
+            :to-satisfy (lambda (c) (search "non-empty" (princ-to-string c))))))
+
+(describe "check-tree"
+  (it "reports a missing, a changed, and a stale file, and nothing once generated"
+    (with-project (source output)
+      (write-sources source
+                     "agents/a.lisp" "(agent \"a\" :description \"A.\")"
+                     "agents/b.lisp" "(agent \"b\" :description \"B.\")")
+      (write-file output "agents/b.md" "edited by hand")
+      (write-file output "agents/c.md" "stale")
+      (expect (check-tree source output)
+              :to-equal '("agents/a.md: missing; run generate"
+                          "agents/b.md: differs from its source; run generate"
+                          "agents/c.md: no source generates this file"))
+      (generate-tree source output)
+      (expect (check-tree source output) :to-equal '()))))

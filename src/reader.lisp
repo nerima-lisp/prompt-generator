@@ -1,0 +1,199 @@
+(in-package #:prompt-generator)
+
+(defparameter *document-operators*
+  '(("INSTRUCTIONS" . :instructions)
+    ("SKILL" . :skill)
+    ("REFERENCE" . :reference)
+    ("COMMAND" . :command)
+    ("AGENT" . :agent)
+    ("OUTPUT-STYLE" . :output-style)))
+
+(defun operator-name-p (form name)
+  (and (consp form) (symbolp (car form)) (string= (symbol-name (car form)) name)))
+
+(defun id-segment-p (string)
+  (and (plusp (length string))
+       (alphanumericp (char string 0))
+       (every (lambda (char) (or (alphanumericp char) (find char "._-"))) string)))
+
+(defun valid-id-p (kind id)
+  (if (eq kind :reference)
+      (let ((slash (position #\/ id)))
+        (and slash
+             (id-segment-p (subseq id 0 slash))
+             (id-segment-p (subseq id (1+ slash)))))
+      (id-segment-p id)))
+
+(defun split-options (path list allowed)
+  "Split LIST into a plist of leading keyword options and the remaining body."
+  (let ((options '()))
+    (loop while (keywordp (first list))
+          do (let ((key (pop list)))
+               (unless (member key allowed)
+                 (source-fail path "unknown option ~S; expected one of ~{~S~^, ~}" key allowed))
+               (when (null list)
+                 (source-fail path "option ~S has no value" key))
+               (when (getf options key)
+                 (source-fail path "option ~S is given twice" key))
+               (setf (getf options key) (pop list))))
+    (values options list)))
+
+(defun parse-ref (path form)
+  (destructuring-bind (&optional kind id title &rest extra) (rest form)
+    (unless (and (assoc kind *kinds*) (stringp id) (stringp title) (null extra))
+      (source-fail path "malformed ref ~S; expected (ref <kind> \"<id>\" \"<section title>\")" form))
+    (unless (valid-id-p kind id)
+      (source-fail path "ref ~S names an invalid ~(~A~) id" form kind))
+    (make-ref kind id title)))
+
+(defun parse-fact-ref (path form)
+  (destructuring-bind (&optional name &rest extra) (rest form)
+    (unless (and (stringp name) (id-segment-p name) (null extra))
+      (source-fail path "malformed fact ~S; expected (fact \"<name>\")" form))
+    (make-fact-ref name)))
+
+(defun parse-inline (path item)
+  (cond ((stringp item) item)
+        ((operator-name-p item "REF") (parse-ref path item))
+        ((operator-name-p item "FACT") (parse-fact-ref path item))
+        (t nil)))
+
+(defun parse-body (path items)
+  "Split ITEMS into inline parts followed by sections. Text after a section would belong to
+that section in Markdown, so it is rejected instead of being moved."
+  (let ((parts '()) (sections '()))
+    (dolist (item items)
+      (cond ((operator-name-p item "SECTION")
+             (push (parse-section path item) sections))
+            (t
+             (let ((part (or (parse-inline path item)
+                             (source-fail path "unexpected body item ~S" item))))
+               (when sections
+                 (source-fail path "text ~S follows a section; move it into a section" item))
+               (push part parts)))))
+    (values (nreverse parts) (nreverse sections))))
+
+(defun parse-section (path form)
+  (let ((title (second form)))
+    (unless (and (stringp title) (plusp (length title)) (not (find #\Newline title)))
+      (source-fail path "section ~S needs a one-line title string" form))
+    (multiple-value-bind (parts sections) (parse-body path (cddr form))
+      (make-section title parts sections))))
+
+(defun frontmatter-value-p (value)
+  (or (stringp value) (member value (quote (:true :false))) (integerp value) (frontmatter-entries-p value)))
+
+(defun frontmatter-entries-p (entries)
+  (and (consp entries)
+       (every (lambda (entry)
+                (and (consp entry) (stringp (first entry)) (consp (rest entry))
+                     (null (cddr entry)) (frontmatter-value-p (second entry))))
+              entries)))
+
+(defun check-option-values (path options)
+  (loop for (key value) on options by #'cddr
+        do (ecase key
+             ((:description :argument-hint :name :title)
+              (unless (and (stringp value) (plusp (length value)) (not (find #\Newline value)))
+                (source-fail path "option ~S needs a non-empty one-line string" key)))
+             ((:max-bytes :max-lines)
+              (unless (typep value '(integer 1))
+                (source-fail path "option ~S needs a positive integer" key)))
+             (:frontmatter
+              (unless (frontmatter-entries-p value)
+                (source-fail path ":frontmatter needs a list of (\"key\" value) entries"))))))
+
+(defun parse-document (path kind form)
+  (let ((id (second form)))
+    (unless (and (stringp id) (valid-id-p kind id))
+      (source-fail path "~(~A~) needs a valid id string, got ~S" kind id))
+    (multiple-value-bind (options body) (split-options path (cddr form) (kind-options kind))
+      (dolist (key (getf (kind-spec kind) :required))
+        (unless (getf options key)
+          (source-fail path "~(~A~) ~S is missing the required option ~S" kind id key)))
+      (check-option-values path options)
+      (multiple-value-bind (preamble sections) (parse-body path body)
+        (%make-document :kind kind :id id :options options :preamble preamble
+                        :sections sections :source-path path)))))
+
+(defun fact-value-p (value)
+  (or (and (stringp value) (plusp (length value)))
+      (and (consp value) (every (lambda (item) (and (stringp item) (plusp (length item)))) value))))
+
+(defun parse-facts (path facts)
+  (unless (listp facts)
+    (source-fail path ":facts needs a list of (\"name\" value) entries"))
+  (let ((names '()))
+    (dolist (entry facts facts)
+      (unless (and (consp entry) (stringp (first entry)) (id-segment-p (first entry))
+                   (consp (rest entry)) (null (cddr entry)) (fact-value-p (second entry)))
+        (source-fail path "fact ~S needs a name and a non-empty string or list of strings" entry))
+      (when (member (first entry) names :test #'string=)
+        (source-fail path "fact ~S is defined twice" (first entry)))
+      (push (first entry) names))))
+
+(defun parse-project (path form)
+  (multiple-value-bind (options body)
+      (split-options path (rest form) '(:description-budget :facts))
+    (when body
+      (source-fail path "project takes only options, got ~S" body))
+    (let ((budget (getf options :description-budget)))
+      (unless (typep budget '(or null (integer 0)))
+        (source-fail path ":description-budget needs a non-negative integer"))
+      (make-project :description-budget budget
+                    :facts (parse-facts path (getf options :facts))
+                    :source-path path))))
+
+(defun parse-form (form &optional path)
+  "Turn one source FORM into a DOCUMENT or a PROJECT, signaling SOURCE-ERROR on a malformed form."
+  (let ((kind (and (consp form) (symbolp (car form))
+                   (cdr (assoc (symbol-name (car form)) *document-operators* :test #'string=)))))
+    (cond (kind (parse-document path kind form))
+          ((operator-name-p form "PROJECT") (parse-project path form))
+          (t (source-fail path "expected a document form such as (skill \"<id>\" ...), got ~S"
+                          form)))))
+
+(defun read-forms (stream path)
+  (with-standard-io-syntax
+    (let ((*read-eval* nil)
+          (*package* (find-package '#:prompt-generator.source))
+          (eof (gensym)))
+      (handler-case
+          (loop for form = (read stream nil eof)
+                until (eq form eof)
+                collect form)
+        (reader-error (condition)
+          (source-fail path "cannot read source: ~A" condition))
+        (end-of-file ()
+          (source-fail path "unbalanced parentheses or an unterminated string"))))))
+
+(defun read-source-file (file &optional (label (namestring file)))
+  "Read the single form in FILE, labeling errors with LABEL."
+  (let ((forms (with-open-file (stream file :external-format :utf-8)
+                 (read-forms stream label))))
+    (unless (= (length forms) 1)
+      (source-fail label "a source file holds exactly one form, found ~D" (length forms)))
+    (parse-form (first forms) label)))
+
+(defun source-files (directory)
+  (sort (mapcar #'namestring
+                (directory (merge-pathnames (make-pathname :directory '(:relative :wild-inferiors)
+                                                           :name :wild :type "lisp")
+                                            (uiop:ensure-directory-pathname directory))))
+        #'string<))
+
+(defun load-sources (directory)
+  "Read every .lisp file under DIRECTORY. Returns the documents and the project, or NIL when
+no project form exists. Source paths are relative to DIRECTORY."
+  (let* ((root (uiop:ensure-directory-pathname (truename directory)))
+         (documents '())
+         (projects '()))
+    (dolist (file (source-files root))
+      (let* ((label (enough-namestring file root))
+             (item (read-source-file file label)))
+        (if (project-p item) (push item projects) (push item documents))))
+    (when (rest projects)
+      (source-fail (project-source-path (first projects))
+                   "a second project form; the first is in ~A"
+                   (project-source-path (second projects))))
+    (values (nreverse documents) (first projects))))
