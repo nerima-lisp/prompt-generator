@@ -396,12 +396,40 @@ however the Markdown wraps it."
                unless (search (normalized phrase) (nth position texts))
                  collect (format nil "~@[~A: ~]~A does not contain the required phrase ~S" prefix
                                  (document-label (nth position documents)) phrase))
+       (loop for phrase in (project-forbidden-phrases project)
+             append (forbidden-phrase-errors phrase documents texts prefix))))))
+
+(defun forbidden-phrase-errors (phrase documents texts prefix)
+  "The documents that contain PHRASE without an exception, and the exceptions that name a missing
+document or one that no longer contains PHRASE. TEXTS are the documents' normalized renderings."
+  (let ((key (normalized (forbidden-phrase-text phrase)))
+        (exceptions (forbidden-phrase-exceptions phrase)))
+    (flet ((contains-p (text) (whole-word-positions key text))
+           (excepted-p (document)
+             (find-if (lambda (exception)
+                        (and (eq (first exception) (document-kind document))
+                             (string= (second exception) (document-id document))))
+                      exceptions)))
+      (append
        (loop for document in documents
              for text in texts
-             append (loop for phrase in (project-forbidden-phrases project)
-                          when (search (normalized phrase) text)
-                            collect (format nil "~@[~A: ~]~A contains the forbidden phrase ~S"
-                                            prefix (document-label document) phrase)))))))
+             when (and (not (excepted-p document)) (contains-p text))
+               collect (format nil "~@[~A: ~]~A contains the forbidden phrase ~S~@[: ~A~]"
+                               prefix (document-label document) (forbidden-phrase-text phrase)
+                               (forbidden-phrase-reason phrase)))
+       (loop for (kind id) in exceptions
+             for position = (position-if (lambda (document)
+                                           (and (eq (document-kind document) kind)
+                                                (string= (document-id document) id)))
+                                         documents)
+             if (null position)
+               collect (format nil "~@[~A: ~]the forbidden phrase ~S excepts missing ~(~A~) ~S"
+                               prefix (forbidden-phrase-text phrase) kind id)
+             else
+               unless (contains-p (nth position texts))
+                 collect (format nil "~@[~A: ~]the forbidden phrase ~S excepts ~A, which no longer ~
+contains it; remove the exception" prefix (forbidden-phrase-text phrase)
+                                 (document-label (nth position documents))))))))
 
 (defun validate (documents &optional project)
   "Every problem in DOCUMENTS and PROJECT as a list of messages, each prefixed with the source

@@ -247,6 +247,90 @@ with TLC.\")"
       (expect condition :not :to-be nil)
       (expect (search fragment (source-error-message condition)) :not :to-be nil))))
 
+;;; The phrase "as needed" occurs at word boundaries in "do it as needed." and inside a word in
+;;; "she has needed it."
+(defparameter *forbid-pieces* '("Do it as needed." "She has needed it." "Do it."))
+
+(defvar *forbid-reached* (make-hash-table :test #'equal))
+
+(describe ":forbid entries with reasons and exceptions"
+  (it "repeats the reason and skips an excepted document"
+    (expect (validate (mapcar #'source '("(skill \"s\" :description \"d\" \"Retry as needed.\")"
+                                         "(agent \"a\" :description \"d\" \"Retry as needed.\")"))
+                      (source "(project :forbid ((\"as needed\" :reason \"State the condition.\"
+                                                  :except ((:agent \"a\" \"Left to the agent.\")))))"))
+            :to-equal '("skill \"s\" contains the forbidden phrase \"as needed\": State the condition.")))
+
+  (it-each (("(:skill \"gone\" \"r\")" "the forbidden phrase \"as needed\" excepts missing skill \"gone\"")
+            ("(:agent \"a\" \"r\")" "excepts agent \"a\", which no longer contains it; remove the exception"))
+      "reports the stale exception ~A"
+      (exception fragment)
+    (expect (validate (list (source "(agent \"a\" :description \"d\" \"Body.\")"))
+                      (source (format nil "(project :forbid ((\"as needed\" :reason \"r\" :except (~A))))"
+                                      exception)))
+            :to-satisfy (mentions fragment)))
+
+  (it-each (("only" "Use it commonly." nil)
+            ("only" "Use it only once." t)
+            ("—" "One—two." t)
+            ("e.g." "Use tools, e.g. jq." t))
+      "matches ~S in ~S only at word boundaries: ~S"
+      (phrase text reported)
+    (expect (validate (list (source (format nil "(agent \"a\" :description \"d\" ~S)" text)))
+                      (source (format nil "(project :forbid (~S))" phrase)))
+            :to-equal (if reported
+                          (list (format nil "agent \"a\" contains the forbidden phrase ~S" phrase))
+                          '())))
+
+  (it-each (("(project :forbid ((\"x\")))" "needs :reason")
+            ("(project :forbid ((\"x\" :reason \" \")))" "needs :reason")
+            ("(project :forbid ((\" \" :reason \"r\")))" "needs a phrase")
+            ("(project :forbid ((\"x\" :reason \"r\" :except ((:skill \"s\")))))" ":except needs")
+            ("(project :forbid ((\"x\" :reason \"r\" :except ((:page \"s\" \"r\")))))" ":except needs")
+            ("(project :forbid ((\"x\" :reason \"r\" :except ((:skill \"s\" \"\")))))" ":except needs")
+            ("(project :forbid ((\"x\" :reason \"r\" :except ((:skill \"s\" \"a\") (:skill \"s\" \"b\")))))" "excepts a document twice")
+            ("(project :forbid ((\"x\" :reason \"r\" :other 1)))" "unknown option"))
+      "rejects the malformed ~A"
+      (project fragment)
+    (let ((condition (source-condition project)))
+      (expect condition :not :to-be nil)
+      (expect (search fragment (source-error-message condition)) :not :to-be nil)))
+
+  (it-property "reports exactly the unexcepted documents with a boundary match, and stale exceptions"
+      ((bodies (gen-list (gen-list (gen-integer :min 0 :max 2) :min-length 1 :max-length 3)
+                         :min-length 1 :max-length 4))
+       (excepted (gen-list (gen-integer :min 0 :max 4) :max-length 3)))
+    (let* ((excepted (remove-duplicates excepted))
+           (count (length bodies))
+           (hits (loop for body in bodies collect (and (member 0 body) t)))
+           (expected (+ (loop for hit in hits for index from 0
+                              count (and hit (not (member index excepted))))
+                        (loop for index in excepted
+                              count (or (>= index count) (not (nth index hits)))))))
+      (loop for body in bodies for index from 0
+            for hit = (nth index hits)
+            do (incf (gethash (cond ((and hit (member index excepted)) "excepted")
+                                    (hit "boundary hit")
+                                    ((member 1 body) "embedded hit")
+                                    (t "no hit"))
+                              *forbid-reached* 0)))
+      (when (some (lambda (index) (or (>= index count) (not (nth index hits)))) excepted)
+        (incf (gethash "stale exception" *forbid-reached* 0)))
+      (expect (length (validate (loop for body in bodies for index from 0
+                                      collect (source (format nil "(skill \"s~D\" :description \"d\" ~S)"
+                                                              index
+                                                              (format nil "~{~A~^ ~}"
+                                                                      (mapcar (lambda (piece) (nth piece *forbid-pieces*))
+                                                                              body)))))
+                                (source (format nil "(project :forbid ((\"as needed\" :reason \"r\" :except (~{(:skill \"s~D\" \"r\")~}))))"
+                                                excepted))))
+              :to-be expected)))
+
+  (it-each (("boundary hit") ("embedded hit") ("excepted") ("stale exception"))
+      "reached the input class ~A"
+      (class)
+    (expect (plusp (gethash class *forbid-reached* 0)) :to-be-truthy)))
+
 (describe ":exhaustive with a scope"
   (it "requires a rule only in the situations the scope admits"
     (let ((documents (list (source (format nil "(instructions \"C\" ~A)"

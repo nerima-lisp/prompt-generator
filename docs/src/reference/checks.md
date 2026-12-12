@@ -75,7 +75,8 @@ See [Rules](../guide/rules.md) for what these mean.
 | An `:exhaustive` scope names declared dimensions and values | `:exhaustive scope for :PUSH names :OTHR, which is not a value of :OWNER` |
 | An exhaustive action has a rule in every situation | `:PUSH has no rule when owner=other` |
 | A required phrase is present | `skill "s" does not contain the required phrase "..."` |
-| A forbidden phrase is absent | `agent "a" contains the forbidden phrase "..."` |
+| A forbidden phrase is absent, except in the documents its `:except` lists; a phrase end that is a word character matches only at a word boundary | `agent "a" contains the forbidden phrase "when needed": Name the condition instead.` |
+| A `:forbid` exception names a document that contains the phrase | `the forbidden phrase "when needed" excepts skill "s", which no longer contains it; remove the exception` |
 
 ## Limits
 

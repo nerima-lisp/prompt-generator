@@ -384,6 +384,39 @@ its source" entry))
 (defun phrase-p (value)
   (and (stringp value) (notevery (lambda (char) (member char '(#\Space #\Tab #\Newline #\Return))) value)))
 
+(defun reason-p (value)
+  (and (one-line-text-p value) (phrase-p value)))
+
+(defun parse-forbidden-phrase (path entry)
+  "A :forbid entry: a phrase, or (\"phrase\" :reason \"...\" :except ((kind \"id\" \"reason\") ...))."
+  (if (stringp entry)
+      (if (phrase-p entry)
+          (make-forbidden-phrase entry)
+          (source-fail path ":forbid needs phrases that are not blank"))
+      (let ((phrase (and (consp entry) (first entry))))
+        (unless (phrase-p phrase)
+          (source-fail path ":forbid entry ~S needs a phrase that is not blank, as in (\"phrase\" ~
+:reason \"...\" :except ((<kind> \"<id>\" \"<reason>\") ...))" entry))
+        (multiple-value-bind (options extra) (split-options path (rest entry) '(:reason :except))
+          (destructuring-bind (&key reason except) options
+            (unless (and (null extra) (reason-p reason))
+              (source-fail path ":forbid entry ~S needs :reason, a one-line string that is not blank"
+                           phrase))
+            (unless (and (listp except)
+                         (every (lambda (exception)
+                                  (and (consp exception) (= (length exception) 3)
+                                       (assoc (first exception) *kinds*)
+                                       (stringp (second exception))
+                                       (valid-id-p (first exception) (second exception))
+                                       (reason-p (third exception))))
+                                except))
+              (source-fail path ":forbid entry ~S: :except needs a list of (<kind> \"<id>\" ~
+\"<reason>\") entries whose reason is one line and not blank" phrase))
+            (let ((documents (mapcar (lambda (exception) (subseq exception 0 2)) except)))
+              (when (/= (length documents) (length (remove-duplicates documents :test #'equal)))
+                (source-fail path ":forbid entry ~S excepts a document twice" phrase)))
+            (make-forbidden-phrase phrase reason except))))))
+
 (defun subject-p (subject)
   (and (consp subject) (member (first subject) *subjects*)
        (every #'stringp (rest subject))
@@ -475,8 +508,8 @@ names and values"))
                           required))
         (source-fail path ":require needs a list of (<kind> \"<id>\" \"<phrase>\") entries whose ~
 phrase is not blank"))
-      (unless (and (listp forbidden) (every #'phrase-p forbidden))
-        (source-fail path ":forbid needs a list of strings that are not blank"))
+      (unless (listp forbidden)
+        (source-fail path ":forbid needs a list of phrases"))
       (unless (listp constraints)
         (source-fail path ":constraints needs a list of (constraint ...) forms"))
       (unless (and (keyword-set-p exhaustive-kinds)
@@ -496,7 +529,8 @@ macOS and Windows file systems do")))
                     :exhaustive (mapcar #'uiop:ensure-list exhaustive)
                     :dimensions dimensions
                     :required-phrases required
-                    :forbidden-phrases forbidden
+                    :forbidden-phrases (mapcar (lambda (entry) (parse-forbidden-phrase path entry))
+                                               forbidden)
                     :constraints (mapcar (lambda (form) (parse-constraint path form)) constraints)
                     :exhaustive-kinds exhaustive-kinds
                     :targets (mapcar (lambda (form) (parse-target path form)) targets)

@@ -140,6 +140,13 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
   (targets '() :type list :read-only t)
   (source-path nil :read-only t))
 
+(defstruct (forbidden-phrase (:constructor make-forbidden-phrase (text &optional reason exceptions)))
+  "A phrase no generated document may contain, except the documents EXCEPTIONS lists as
+(kind id reason) entries. REASON, when given, is repeated in each message."
+  (text "" :type string :read-only t)
+  (reason nil :type (or null string) :read-only t)
+  (exceptions '() :type list :read-only t))
+
 (defstruct (target (:constructor make-target (format name output-style)))
   "One agent the generator writes files for. FORMAT is :claude-code, :codex, :pi, or :agents-md;
 NAME is the output directory, or NIL for the output root; OUTPUT-STYLE is the id of the output
