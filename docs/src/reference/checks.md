@@ -40,6 +40,8 @@ These are collected across all sources and reported together:
 | A reference's skill exists | `reference belongs to missing skill "gone"` |
 | A `ref` names an existing document | `ref to missing skill "x"` |
 | A document link names an existing document | `link to missing skill "x"` |
+| A `references/<name>.md` path in source text or a code span uses a reference link instead. Text inside a link is excluded | `names references/rendering.md in plain text; write (link (:reference "ui/rendering") ...)` |
+| An instructions filename immediately before a `ref` matches every target that writes the document | `writes CLAUDE.md before ref "hard_rules", but target "codex" writes the instructions as AGENTS.md; drop the file name` |
 | Constraints that can be met and that name what Claude Code reads | `constraints "a" and "b" cannot both hold: one requires what the other forbids, and both apply to some document`, `constraint "c" names frontmatter field allowed-tools, which Claude Code does not read in a agent (...)` |
 | Every kind covered when `:exhaustive-kinds` is declared | `:exhaustive-kinds lists :skill, but no constraint covers every skill`, `agent documents exist, but :exhaustive-kinds leaves :agent out` |
 | Documents meet the constraints | `skill "s" lacks frontmatter field metadata.version, which is required (constraint "version": Releases read it.)` |

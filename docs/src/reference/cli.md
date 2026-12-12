@@ -74,6 +74,7 @@ in source order, wrapping around to the first.
 | `renamed-section` | A section that a `ref` targets gets " (renamed)" appended to its title | `ref` | always |
 | `plain-mention` | A `ref` with a title becomes the title in quotes | Plain section mentions | always |
 | `wrong-ref-name` | In "the alpha agent's" before a `ref`, the name becomes another document of the ref's kind | Document names before refs | always |
+| `plain-reference-path` | A reference link becomes its plain `references/<name>.md` path | Plain reference paths | a reference link exists |
 | `contradicting-rule` | A copy of a rule with another verdict goes into the next document | Rule disagreement | a rule exists |
 | `repeated-sentence` | A sentence of one document goes into the next | `:unique-sentence-words` | the option is set |
 | `shared-phrase` | The first qualifying run of one document goes into the next | `:shared-phrase-words` | the option is set |

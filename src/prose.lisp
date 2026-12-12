@@ -257,6 +257,51 @@ writes bare, in its plain text."
                                                                        (normalized-keeping-breaks before))
                                                            part documents)))
                                 (and error (located-messages (list error) before))))))
+(defun reference-and-instruction-errors (document documents targets)
+  (let ((links (loop for part in (document-parts document)
+                     when (link-p part) collect (link-parts part))))
+    (loop for run in (inline-runs document)
+          unless (member run links :test #'eq)
+            append
+            (append
+             (multiple-value-bind (text origins)
+                 (merge-provenance
+                  (mapcar (lambda (part)
+                            (if (stringp part) (cons part part) (cons (string #\Null) part)))
+                          run))
+               (loop for start = (search "references/" text)
+                       then (search "references/" text :start2 (1+ start))
+                     while start
+                     for name-start = (+ start (length "references/"))
+                     for end = (search ".md" text :start2 name-start)
+                     when (and end (id-segment-p (subseq text name-start end))
+                               (<= (+ end 3) (length text))
+                               (string= ".md" text :start2 end :end2 (+ end 3)))
+                       append
+                       (let* ((path (subseq text start (+ end 3)))
+                              (name (subseq text name-start end))
+                              (matches (loop for other in documents
+                                             when (and (eq (document-kind other) :reference)
+                                                       (string= name (nth-value 1 (reference-parts (document-id other)))))
+                                               collect (document-id other)))
+                              (message (if matches
+                                           (format nil "names ~A in plain text; write ~{(link (:reference ~S) ...)~^ or ~}" path matches)
+                                           (format nil "names ~A, which no reference generates" path))))
+                         (list (remember-source-line message (source-line (aref origins start)))))))
+             (loop for (before part) on run
+                   when (and (stringp before) (ref-p part) (eq (ref-kind part) :instructions))
+                     append
+                     (let* ((text (string-right-trim '(#\Space #\Tab #\Newline #\Return) before))
+                            (name (find-if (lambda (name) (uiop:string-suffix-p text name))
+                                           '("CLAUDE.md" "AGENTS.md"))))
+                       (when name
+                         (loop for target in targets
+                               for actual = (instruction-file (target-format target))
+                               when (and (writes-p target document) (string/= name actual))
+                                 collect (remember-source-line
+                                          (format nil "writes ~A before ref ~S, but ~A writes the instructions as ~A; drop the file name"
+                                                  name (ref-title part) (target-label target) actual)
+                                          (source-line before))))))))))
 
 ;;; Sentence checks over the rendered prose, split and counted as :unique-sentence-words does.
 

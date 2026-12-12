@@ -65,15 +65,23 @@ section and may hold a rule on its own action."
                          forbid))))))
 
 (describe "mutants"
-  (it "builds mutants of every targeted class and the checks catch all of them"
+  (it "builds mutants of each enabled targeted class and the checks catch all of them"
     (let ((rows (mutant-rows)))
       (expect (mapcar #'first (remove-if-not #'second rows))
-              :to-equal '("renamed-section" "plain-mention" "wrong-ref-name" "contradicting-rule"
-                          "repeated-sentence" "shared-phrase" "forbidden-phrase" "avoided-alias"
-                          "unmarked-shared-label" "long-sentence"))
+              :to-equal '("renamed-section" "plain-mention" "wrong-ref-name" "plain-reference-path"
+                          "contradicting-rule" "repeated-sentence" "shared-phrase" "forbidden-phrase"
+                          "avoided-alias" "unmarked-shared-label" "long-sentence"))
       (loop for (name targeted enabled count survivors) in rows
-            when targeted
+            when (and targeted enabled)
               do (expect (list name enabled (plusp count) survivors) :to-equal (list name t t '())))))
+  (it "catches reference path mutants and lets them survive when their check is missing"
+    (let* ((sources (list '("agents/a.lisp" . "(agent \"a\" :description \"A.\" (link (:reference \"ui/rendering\") \"Rendering\"))")
+                          '("skills/ui/SKILL.lisp" . "(skill \"ui\" :description \"UI.\" \"Text.\")")
+                          '("skills/ui/references/rendering.lisp" . "(reference \"ui/rendering\" \"Text.\")")))
+           (caught (assoc "plain-reference-path" (mutant-rows :sources sources) :test #'string=))
+           (missed (assoc "plain-reference-path" (mutant-rows :sources sources :validator (without-messages "names references/")) :test #'string=)))
+      (expect (list (third caught) (fourth caught) (fifth caught)) :to-equal '(t 1 nil))
+      (expect (length (fifth missed)) :to-equal 1)))
 
   (it-each (("renamed-section" "ref to missing section")
             ("plain-mention" "in plain text; write (ref")
@@ -115,6 +123,7 @@ section and may hold a rule on its own action."
 renamed-section 1 1 0~@
 plain-mention 1 1 0~@
 wrong-ref-name 1 1 0~@
+plain-reference-path - - -~@
 contradicting-rule 2 2 0~@
 repeated-sentence - - -~@
 shared-phrase - - -~@

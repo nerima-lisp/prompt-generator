@@ -186,3 +186,26 @@ skill’s \"")
       "reached the input class ~A"
       (class)
     (expect (plusp (reached class)) :to-be-truthy)))
+(describe "reference paths and instructions filenames"
+  (it "reports plain and code-span paths at their source string and skips link text"
+    (let* ((a (location-source (format nil "(agent \"a\" :description \"A.\"~%~%\"See references/rendering.md and `references/gone.md`.\"~%(link (:reference \"ui/rendering\") \"references/rendering.md\"))") "agents/a.lisp"))
+           (reference (location-source "(reference \"ui/rendering\" \"Text.\")" "skills/ui/references/rendering.lisp"))
+           (skill (location-source "(skill \"ui\" :description \"UI.\" \"Text.\")" "skills/ui/SKILL.lisp"))
+           (messages (remove-if-not (lambda (s) (search "names references/" s)) (validate (list a reference skill)))))
+      (expect messages :to-equal
+              (list "agents/a.lisp:3: names references/rendering.md in plain text; write (link (:reference \"ui/rendering\") ...)"
+                    "agents/a.lisp:3: names references/gone.md, which no reference generates"))))
+  (it "lists every reference with a dotted filename"
+    (let* ((a (location-source (format nil "(agent \"a\" :description \"A.\"~%~%\"See references/render.v2.md.\")") "agents/a.lisp"))
+           (r1 (location-source "(reference \"ui/render.v2\" \"Text.\")" "skills/ui/references/render.v2.lisp"))
+           (r2 (location-source "(reference \"other/render.v2\" \"Text.\")" "skills/other/references/render.v2.lisp"))
+           (messages (remove-if-not (lambda (s) (search "names references/" s)) (validate (list a r1 r2)))))
+      (expect messages :to-equal
+              (list "agents/a.lisp:3: names references/render.v2.md in plain text; write (link (:reference \"ui/render.v2\") ...) or (link (:reference \"other/render.v2\") ...)"))))
+  (it "reports an instructions filename at the string for targets that write the document"
+    (let* ((project (location-source "(project :targets ((:codex \"codex\")))" "project.lisp"))
+           (instructions (location-source "(instructions \"main\" (section \"hard_rules\" \"Text.\"))" "instructions/main.lisp"))
+           (a (location-source (format nil "(agent \"a\" :description \"A.\"~%~%\"Read CLAUDE.md \"~%(ref :instructions \"main\" \"hard_rules\"))") "agents/a.lisp"))
+           (messages (remove-if-not (lambda (s) (search "before ref" s)) (validate (list a instructions) project))))
+      (expect messages :to-equal (list "agents/a.lisp:3: writes CLAUDE.md before ref \"hard_rules\", but target \"codex\" writes the instructions as AGENTS.md; drop the file name"))
+      (expect (remove-if-not (lambda (s) (search "before ref" s)) (validate (list a instructions))) :to-equal nil))))

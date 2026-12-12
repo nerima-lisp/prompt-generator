@@ -262,6 +262,31 @@ kind to name instead."
                     (lambda (list index)
                       (format nil "named another document before ref ~S" (fourth (nth index list)))))))
    (make-mutant-class
+    "plain-reference-path" "names references/"
+    (lambda (documents project)
+      (declare (ignore project))
+      (some (lambda (document)
+              (some (lambda (part)
+                      (and (link-p part) (consp (link-target part))
+                           (eq (car (link-target part)) :reference)))
+                    (document-parts document)))
+            documents))
+    (lambda (entries documents project limit)
+      (declare (ignore documents project))
+      (part-mutants "plain-reference-path" entries limit
+                    (lambda (list index)
+                      (let ((item (nth index list)))
+                        (and (operator-name-p item "LINK")
+                             (consp (second item))
+                             (eq (first (second item)) :reference)
+                             (stringp (second (second item))))))
+                    (lambda (list index)
+                      (replace-at list index
+                                  (format nil "references/~A.md"
+                                          (nth-value 1 (reference-parts (second (second (nth index list))))))))
+                    (lambda (list index)
+                      (format nil "wrote reference ~S as a plain path" (second (second (nth index list))))))))
+   (make-mutant-class
     "contradicting-rule" "disagree on" (lambda (documents project)
                              (declare (ignore project))
                              (rule-entries documents))
