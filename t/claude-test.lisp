@@ -86,3 +86,59 @@
                                  unless (search (format nil "`~A`" key) guide)
                                    collect key))
               :to-equal '()))))
+
+(defun skill-body (body &optional (frontmatter "()"))
+  (body-of (format nil "(skill \"s\" :description \"d\"~:[~; :frontmatter ~:*~A~] ~A)"
+                   (unless (string= frontmatter "()") frontmatter) body)))
+
+(defun body-of (text)
+  (let ((rendered (render text)))
+    (string-trim '(#\Newline) (subseq rendered (+ 5 (search (format nil "~%---~%") rendered :start2 4))))))
+
+(describe "Claude Code substitutions"
+  (it "renders arguments, variables, shell commands, and shell blocks in a skill"
+    (expect (skill-body "\"Fix \" (argument) \" in \" (argument 0) \" for \" (argument \"issue\") \" from \" (variable \"CLAUDE_SKILL_DIR\") \".
+Status: \" (shell \"git status --short\") (shell-block \"node --version\")"
+                        "((\"arguments\" (\"issue\")))")
+            :to-equal (format nil "Fix $ARGUMENTS in $0 for $issue from ${CLAUDE_SKILL_DIR}.~%Status: !`git status --short`~%~%```!~%node --version~%```")))
+
+  (it "renders an import in instructions, escaping spaces"
+    (expect (body "\"See \" (import \"Design Docs/api.md\") \".\"")
+            :to-equal "See @Design\\ Docs/api.md."))
+
+  (it-each (("(argument \"ARGUMENTS\")" "malformed argument")
+            ("(argument -1)" "malformed argument")
+            ("(variable \"CLAUDE_PLUGIN_ROOT\")" "needs one of")
+            ("(shell \"a `b`\")" "without backticks")
+            ("(import \"a\\\"b\")" "without quotes")
+            ("(shell-block \"```\")" "without a run of three backticks")
+            ("(link \"https://e.com\" (argument))" "without rules, links, or substitutions"))
+      "rejects ~A"
+      (form fragment)
+    (rejects (format nil "(skill \"s\" :description \"d\" ~A)" form) fragment))
+
+  (it-each (("(instructions \"C\" (argument))" "is replaced only in a skill or command, not in a instructions")
+            ("(agent \"a\" :description \"d\" (shell \"ls\"))" "not in a agent")
+            ("(output-style \"o\" :description \"d\" (shell-block \"ls\"))" "shell-block runs only in a skill or command")
+            ("(skill \"s\" :description \"d\" (import \"x.md\"))" "import works only in instructions")
+            ("(skill \"s\" :description \"d\" (argument \"issue\"))" "argument \"issue\" is not declared")
+            ("(skill \"s\" :description \"d\" \"Run\" (shell \"ls\"))" "follows other text without a space")
+            ("(skill \"s\" :description \"d\" \"Costs $1.\")" "has $1, which Claude Code replaces")
+            ("(skill \"s\" :description \"d\" \"Echo \\\\\\\\$1.\")" "has $1, which Claude Code replaces")
+            ("(skill \"s\" :description \"d\" \"All: $ARGUMENTS\")" "has $ARGUMENTS")
+            ("(skill \"s\" :description \"d\" :frontmatter ((\"arguments\" \"issue\")) \"Fix $issue.\")" "has $issue")
+            ("(skill \"s\" :description \"d\" \"In ${CLAUDE_SKILL_DIR}/x\")" "write it with (variable")
+            ("(command \"c\" :argument-hint \"[x]\" :description \"d\" (code-block \"awk '{print $2}'\"))" "has $2")
+            ("(skill \"s\" :description \"d\" \"Run !`ls`\")" "runs as a shell command")
+            ("(instructions \"C\" \"Read @README.md first.\")" "loads as an import"))
+      "rejects ~A"
+      (text fragment)
+    (expect (problems text) :to-satisfy (mentions fragment)))
+
+  (it-each (("(skill \"s\" :description \"d\" \"Costs \\\\$1 and $dir/x and KEY=!`cmd` and ${HOME}.\")")
+            ("(skill \"s\" :description \"d\" :frontmatter ((\"arguments\" \"issue\")) \"Fix $issues.\")")
+            ("(agent \"a\" :description \"d\" \"Costs $1, run !`ls`, read @x.\")")
+            ("(instructions \"C\" \"Mail a@b.com; keep `@README.md` literal.\" (code-block \"@x\"))"))
+      "accepts ~A"
+      (text)
+    (expect (problems text) :to-equal '())))

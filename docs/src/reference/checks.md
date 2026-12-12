@@ -39,6 +39,7 @@ These are collected across all sources and reported together:
 | A reference's skill exists | `reference belongs to missing skill "gone"` |
 | A `ref` names an existing document | `ref to missing skill "x"` |
 | A document link names an existing document | `link to missing skill "x"` |
+| Substitutions only where Claude Code performs them, and no plain text it would rewrite | `text "Costs $1." has $1, which Claude Code replaces; write it with (argument ...), or write \$1 for the literal text`, `import works only in instructions, not in a skill` |
 | Frontmatter that names a skill or an agent names one that exists and can be used there | `:frontmatter field "skills" names missing skill "gone"`, `:frontmatter field "skills" names "qa", whose disable-model-invocation keeps it from being preloaded` |
 | Text holds no line that Markdown would read as a block | `section "A": line "- item" would render as a list item; write the list with (ul ...)` |
 | A list item has no blank line | `section "A", list item 2 has a blank line, which would end the list` |

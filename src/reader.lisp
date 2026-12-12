@@ -102,13 +102,54 @@ dimension once" id))
         ((operator-name-p item "FACT") (parse-fact-ref path item))
         ((operator-name-p item "RULE") (parse-rule path item))
         ((operator-name-p item "LINK") (parse-link path item))
+        ((operator-name-p item "ARGUMENT") (parse-argument path item))
+        ((operator-name-p item "VARIABLE") (parse-variable path item))
+        ((operator-name-p item "SHELL") (parse-shell path item))
+        ((operator-name-p item "IMPORT") (parse-import path item))
         (t nil)))
+
+(defun parse-argument (path form)
+  (destructuring-bind (&optional value &rest extra) (rest form)
+    (unless (and (null extra)
+                 (or (null value) (typep value '(integer 0))
+                     (and (stringp value) (argument-name-p value))))
+      (source-fail path "malformed argument ~S; expected (argument), (argument <index>), or ~
+(argument \"<declared name>\")" form))
+    (make-substitution :argument value)))
+
+(defun parse-variable (path form)
+  (destructuring-bind (&optional name &rest extra) (rest form)
+    (unless (and (member name *skill-variables* :test #'equal) (null extra))
+      (source-fail path "variable ~S needs one of ~{~S~^, ~}" form *skill-variables*))
+    (make-substitution :variable name)))
+
+(defun parse-shell (path form)
+  (destructuring-bind (&optional command &rest extra) (rest form)
+    (unless (and (one-line-text-p command) (not (find #\` command)) (null extra))
+      (source-fail path "shell ~S needs one command on one line without backticks" form))
+    (make-substitution :shell command)))
+
+(defun parse-import (path form)
+  (destructuring-bind (&optional target &rest extra) (rest form)
+    (unless (and (one-line-text-p target) (null extra)
+                 (notany (lambda (char) (find char "\"'`\\")) target))
+      (source-fail path "import ~S needs one path on one line without quotes, backticks, or ~
+backslashes" form))
+    (make-substitution :import target)))
+
+(defun parse-shell-block (path form)
+  (destructuring-bind (&optional text &rest extra) (rest form)
+    (unless (and (stringp text) (plusp (length text)) (null extra)
+                 (< (longest-backtick-run text) 3))
+      (source-fail path "shell-block ~S needs one non-empty string without a run of three ~
+backticks" form))
+    (make-code-block "!" text)))
 
 (defun parse-inline-parts (path items context)
   "Parse ITEMS as inline parts, rejecting anything else with a message naming CONTEXT."
   (mapcar (lambda (item)
             (or (parse-inline path item)
-                (source-fail path "~A: expected text, ref, fact, rule, or link, got ~S" context item)))
+                (source-fail path "~A: expected text or an inline form, got ~S" context item)))
           items))
 
 (defun url-p (string)
@@ -129,8 +170,9 @@ parentheses, which would end the Markdown link early."
                         (t (source-fail path "link ~S needs an http(s) URL or (<kind> \"<id>\") ~
 as its target" target))))
           (parts (parse-inline-parts path (cddr form) "link text")))
-      (when (or (null parts) (some (lambda (part) (or (rule-p part) (link-p part))) parts))
-        (source-fail path "link ~S needs text without rules or links inside" form))
+      (when (or (null parts) (some (lambda (part) (or (rule-p part) (link-p part) (substitution-p part)))
+                                   parts))
+        (source-fail path "link ~S needs text without rules, links, or substitutions inside" form))
       (make-link target parts))))
 
 (defun parse-cell (path item)
@@ -215,6 +257,7 @@ Markdown would join without a blank line between them" item (table-p previous)))
   (cond ((operator-name-p item "UL") (parse-item-list path item nil))
         ((operator-name-p item "OL") (parse-item-list path item t))
         ((operator-name-p item "CODE-BLOCK") (parse-code-block path item))
+        ((operator-name-p item "SHELL-BLOCK") (parse-shell-block path item))
         ((operator-name-p item "TABLE") (parse-table path item))
         (t nil)))
 

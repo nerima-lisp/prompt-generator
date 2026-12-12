@@ -113,6 +113,8 @@ other lines continue one, which a numbered item interrupts only when it is numbe
                (and (<= 1 hashes 6) (marker-p hashes)))
              "a heading; write it with (section ...)")
             ((char= (char line 0) #\>) "a block quote")
+            ((uiop:string-prefix-p "<!--" line)
+             "an HTML comment, which Markdown hides and Claude Code strips from CLAUDE.md")
             ((or (every (lambda (char) (char= char #\=)) marks)
                  (every (lambda (char) (char= char #\-)) marks)
                  (and (>= (length marks) 3) (find (char marks 0) "*_")
@@ -187,6 +189,22 @@ other lines continue one, which a numbered item interrupts only when it is numbe
           collect (format nil "link to missing ~(~A~) ~S"
                           (car (link-target part)) (cdr (link-target part)))))
 
+(defun shell-position-errors (document)
+  "Shell substitutions that follow other text without a space, which Claude Code leaves as text."
+  (let ((text (render-document document)))
+    (loop for part in (remove-duplicates (remove-if-not (lambda (part)
+                                                           (and (substitution-p part)
+                                                                (eq (substitution-kind part) :shell)))
+                                                         (document-parts document))
+                                          :test #'equalp)
+          for shell = (render-substitution part)
+          when (loop for start = (search shell text) then (search shell text :start2 (1+ start))
+                     while start
+                     thereis (and (plusp start)
+                                  (not (member (char text (1- start)) '(#\Space #\Tab #\Newline)))))
+            collect (format nil "~A follows other text without a space, so Claude Code would not run ~
+it" shell))))
+
 (defun document-errors (document documents)
   (append
    (let ((source (document-source-path document)))
@@ -200,6 +218,8 @@ other lines continue one, which a numbered item interrupts only when it is numbe
    (ref-errors document documents)
    (link-errors document documents)
    (claude-reference-errors document documents)
+   (substitution-errors document)
+   (shell-position-errors document)
    (fact-errors document)
    (block-errors document)
    (limit-errors document)))

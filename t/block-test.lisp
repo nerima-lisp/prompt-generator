@@ -183,6 +183,7 @@ b\" is not one line"))))
             ("| a | b |" "a table row")
             ("## Title" "a heading")
             ("> quoted" "a block quote")
+            ("<!-- note -->" "an HTML comment")
             ("  indented" "an indented line")
             ("---" "a thematic break"))
       "rejects a line that starts ~A"

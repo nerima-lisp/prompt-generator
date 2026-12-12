@@ -42,6 +42,13 @@
   (target nil :read-only t)
   (parts '() :type list :read-only t))
 
+(defstruct (substitution (:constructor make-substitution (kind value)))
+  "Text Claude Code replaces before the model reads the file. KIND is :argument (VALUE is NIL for
+all arguments, an index, or a declared name), :variable, :shell (a command whose output replaces
+it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
+  (kind nil :type keyword :read-only t)
+  (value nil :read-only t))
+
 (defstruct (item-list (:constructor make-item-list (ordered start items)))
   (ordered nil :type boolean :read-only t)
   (start 1 :type (integer 0) :read-only t)
@@ -60,6 +67,14 @@
   ;; COLUMNS is a list of cells and ROWS a list of lists of cells; a cell is a list of inline parts.
   (columns '() :type list :read-only t)
   (rows '() :type list :read-only t))
+
+(defun longest-backtick-run (text)
+  (loop with longest = 0 and run = 0
+        for char across text
+        do (if (char= char #\`)
+               (setf longest (max longest (incf run)))
+               (setf run 0))
+        finally (return longest)))
 
 (defun block-part-p (part)
   (or (item-list-p part) (code-block-p part) (table-p part)))

@@ -108,7 +108,31 @@ only field Claude Code reads from a rule file.
 |---|---|
 | `paths` | names |
 
+## Substitutions
+
+Claude Code rewrites parts of a skill or command before the model reads it, and loads `@path`
+imports with a CLAUDE.md
+([skills, string substitutions](https://code.claude.com/docs/en/skills#available-string-substitutions);
+[memory, imports](https://code.claude.com/docs/en/memory#import-additional-files)). Each has a form,
+and the generator rejects plain text that Claude Code would rewrite:
+
+| Form | Renders | Where |
+|---|---|---|
+| `(argument)` | `$ARGUMENTS` | skill, command |
+| `(argument 0)` | `$0` | skill, command |
+| `(argument "issue")` | `$issue`, for a name in `arguments` | skill, command |
+| `(variable "CLAUDE_SKILL_DIR")` | `${CLAUDE_SKILL_DIR}`; also `CLAUDE_SESSION_ID`, `CLAUDE_EFFORT`, `CLAUDE_PROJECT_DIR` | skill, command |
+| `(shell "git status")` | `` !`git status` ``, after a space or at the start of a line | skill, command |
+| `(shell-block "node --version")` | a code block fenced with ` ```! ` | skill, command |
+| `(import "docs/api.md")` | `@docs/api.md`, with each space written `\ ` | instructions |
+
+In a skill or command, text or code that contains `$ARGUMENTS`, `$` and a digit, `$` and a declared
+argument name, or one of the variables above is rejected, and so is `` !` `` after a space. Write
+`\$1` for a literal `$1`; Claude Code drops the backslash. In instructions, `@` at the start of a
+word outside a code span is rejected; wrap a literal one in backticks.
+
 ## Not checked
 
 The generator accepts any map for `hooks` and for an inline server in `mcpServers`; their contents
-follow the hooks and MCP configuration formats, which it does not check.
+follow the hooks and MCP configuration formats, which it does not check. Whether an `import` path
+exists is checked by Claude Code when it loads the file, not by the generator.

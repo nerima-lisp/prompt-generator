@@ -78,7 +78,7 @@ Consecutive inline parts are concatenated without separators and form one text b
   Inline markup such as `` `code` `` and `*emphasis*` stays in the string. A line that would
   start a Markdown block (a list item, a code fence, a table row or delimiter row, a heading, a
   block quote, a thematic break or heading underline, or an indented line) is rejected; write the
-  block with the forms below instead. A numbered line such as `2024. was a year` is rejected only
+  block with the forms below instead. An HTML comment line is rejected too. A numbered line such as `2024. was a year` is rejected only
   when it starts a paragraph or its number is 1, because elsewhere Markdown keeps it in the
   paragraph.
 - `(ref :kind "id" "Section title")` renders as `"Section title"`, quotes included. `:kind` is
@@ -93,6 +93,9 @@ Consecutive inline parts are concatenated without separators and form one text b
   `skills/review/SKILL.md`, and reports a link to a document that does not exist.
 - `(rule "id" :action ... :verdict ... text ...)` renders its text and marks it as a permission
   the checker compares with other rules; see [Rules](rules.md).
+- `(argument)`, `(argument 0)`, `(argument "name")`, `(variable "CLAUDE_SKILL_DIR")`,
+  `(shell "git status")`, and `(import "docs/api.md")` render text that Claude Code replaces before
+  the model reads the file; see [Claude Code files](claude-code.md#substitutions).
 
 ### Blocks
 
@@ -142,6 +145,8 @@ Before writing:
   number as text of the line above, and a table cannot directly follow a list or another table.
 - `(code-block :language "sh" "code")` is a fenced code block; `:language` is optional. The fence
   is three backticks, or one more than the longest run of backticks in the code.
+- `(shell-block "node --version")` is a code block whose commands Claude Code runs in a skill or
+  command; see [Claude Code files](claude-code.md#substitutions).
 - `(table :columns (cell ...) (row cell ...) ...)` is a table. Every row has one cell per column.
   A cell is one inline part, or `(cell part ...)` for several, and renders on one line with `|`
   escaped.

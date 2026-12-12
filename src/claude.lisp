@@ -225,3 +225,100 @@ the first 32" (length skills))))
               else if (eq (frontmatter-value skill "disable-model-invocation") :true)
                 collect (format nil ":frontmatter field \"skills\" names ~S, whose ~
 disable-model-invocation keeps it from being preloaded" id)))))))
+
+(defun identifier-char-p (char)
+  (or (alphanumericp char) (char= char #\_)))
+
+(defun placeholder-at (text index names)
+  "The argument placeholder or variable that starts at the $ at INDEX of TEXT, or NIL. NAMES are
+the declared argument names."
+  (let ((rest (subseq text (1+ index))))
+    (flet ((token-p (token)
+             (and (uiop:string-prefix-p token rest)
+                  (or (= (length token) (length rest))
+                      (not (identifier-char-p (char rest (length token))))))))
+      (cond ((token-p "ARGUMENTS") "$ARGUMENTS")
+            ((and (plusp (length rest)) (digit-char-p (char rest 0)))
+             (format nil "$~A" (subseq rest 0 (or (position-if-not #'digit-char-p rest)
+                                                  (length rest)))))
+            ((find-if (lambda (variable) (uiop:string-prefix-p (format nil "{~A}" variable) rest))
+                      *skill-variables*)
+             (format nil "${~A}" (find-if (lambda (variable)
+                                            (uiop:string-prefix-p (format nil "{~A}" variable) rest))
+                                          *skill-variables*)))
+            ((find-if #'token-p names) (format nil "$~A" (find-if #'token-p names)))))))
+
+(defun single-backslash-before-p (text index)
+  "True when exactly one backslash precedes INDEX, which keeps an argument placeholder literal; a
+doubled backslash does not."
+  (and (>= index 1) (char= (char text (1- index)) #\\)
+       (or (= index 1) (char/= (char text (- index 2)) #\\))))
+
+(defun substituted-text-errors (text names)
+  "Text in TEXT that Claude Code would replace in a skill or command although it was written as
+plain text."
+  (loop for index from 0 below (length text)
+        for char = (char text index)
+        for after-space = (or (zerop index) (member (char text (1- index)) '(#\Space #\Tab #\Newline)))
+        for placeholder = (and (char= char #\$) (placeholder-at text index names))
+        when (and placeholder (uiop:string-prefix-p "${" placeholder))
+          collect (format nil "text ~S has ~A, which Claude Code replaces; write it with (variable ~
+...)" text placeholder)
+        when (and placeholder (not (uiop:string-prefix-p "${" placeholder))
+                  (not (single-backslash-before-p text index)))
+          collect (format nil "text ~S has ~A, which Claude Code replaces; write it with (argument ~
+...), or write \\~A for the literal text" text placeholder placeholder)
+        when (and (char= char #\!) after-space (< (1+ index) (length text))
+                  (char= (char text (1+ index)) #\`))
+          collect (format nil "text ~S has !` after a space, which Claude Code runs as a shell ~
+command; write it with (shell ...), or move the ! next to other text" text)))
+
+(defun import-text-errors (text)
+  "@ at the start of a word outside code spans in TEXT, which Claude Code loads as an import."
+  (loop with index = 0
+        while (< index (length text))
+        for char = (char text index)
+        do (cond ((char= char #\`)
+                  (let* ((run-end (or (position #\` text :start index :test-not #'char=) (length text)))
+                         (fence (subseq text index run-end))
+                         (close (search fence text :start2 run-end)))
+                    (setf index (if close (+ close (length fence)) run-end))))
+                 ((and (char= char #\@)
+                       (or (zerop index) (member (char text (1- index)) '(#\Space #\Tab #\Newline)))
+                       (< (1+ index) (length text))
+                       (not (member (char text (1+ index)) '(#\Space #\Tab #\Newline))))
+                  (return (list (format nil "text ~S has @ at the start of a word, which Claude Code ~
+loads as an import; write it with (import ...), or wrap it in backticks" text))))
+                 (t (incf index)))))
+
+(defun substitution-errors (document)
+  "Substitutions in DOCUMENT that Claude Code does not perform there, and plain text that it would
+replace."
+  (let ((kind (document-kind document))
+        (names (argument-names document)))
+    (loop for part in (document-parts document)
+          append (typecase part
+                   (string
+                    (append (when (member kind *substituting-kinds*)
+                              (substituted-text-errors part names))
+                            (when (eq kind :instructions)
+                              (import-text-errors part))))
+                   (code-block
+                    (cond ((and (equal (code-block-language part) "!")
+                                (not (member kind *substituting-kinds*)))
+                           (list (format nil "shell-block runs only in a skill or command, not in ~
+a ~(~A~)" kind)))
+                          ((member kind *substituting-kinds*)
+                           (substituted-text-errors (code-block-text part) names))))
+                   (substitution
+                    (let ((form (substitution-kind part)) (value (substitution-value part)))
+                      (cond ((and (eq form :import) (not (eq kind :instructions)))
+                             (list (format nil "import works only in instructions, not in a ~(~A~)"
+                                           kind)))
+                            ((and (not (eq form :import)) (not (member kind *substituting-kinds*)))
+                             (list (format nil "(~(~A~) ...) is replaced only in a skill or ~
+command, not in a ~(~A~)" form kind)))
+                            ((and (eq form :argument) (stringp value)
+                                  (not (member value names :test #'string=)))
+                             (list (format nil "argument ~S is not declared in the arguments field"
+                                           value))))))))))

@@ -101,7 +101,19 @@ renders as a visible placeholder, which validation reports."
         (ref (format out "\"~A\"" (ref-title part)))
         (fact-ref (write-string (render-fact (fact-ref-name part)) out))
         (rule (write-string (render-parts (rule-body part)) out))
-        (link (format out "[~A](~A)" (render-parts (link-parts part)) (link-href part)))))))
+        (link (format out "[~A](~A)" (render-parts (link-parts part)) (link-href part)))
+        (substitution (write-string (render-substitution part) out))))))
+
+(defun render-substitution (part)
+  (let ((value (substitution-value part)))
+    (ecase (substitution-kind part)
+      (:argument (format nil "$~:[ARGUMENTS~;~:*~A~]" value))
+      (:variable (format nil "${~A}" value))
+      (:shell (format nil "!`~A`" value))
+      (:import (format nil "@~A" (with-output-to-string (out)
+                                   (loop for char across value
+                                         do (when (char= char #\Space) (write-char #\\ out))
+                                            (write-char char out))))))))
 
 (defun indent-lines (text width)
   "TEXT with every line after the first indented by WIDTH spaces, leaving empty lines empty."
@@ -124,14 +136,6 @@ renders as a visible placeholder, which validation reports."
                                   (loop for block in (list-item-blocks item)
                                         append (list width "" (indent-lines (render-block block)
                                                                             width))))))))
-
-(defun longest-backtick-run (text)
-  (loop with longest = 0 and run = 0
-        for char across text
-        do (if (char= char #\`)
-               (setf longest (max longest (incf run)))
-               (setf run 0))
-        finally (return longest)))
 
 (defun render-code-block (block)
   "A fenced code block whose fence is longer than any run of backticks in the code."
