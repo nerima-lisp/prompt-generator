@@ -61,16 +61,21 @@
                  t)
             :to-be expected))
 
-  (it-each (("CLAUDE.md" "(skill \"a\" :description \"A.\")")
-            ("rules/a.md" "(skill \"a\" :description \"A.\")")
-            ("skills/a/SKILL.md" "(instructions \"main\" \"Text.\")")
-            ("agents/a.md" "(agent \"g\" :targets (\"codex\") :description \"G.\")"))
-      "leaves ~A alone when the target writes no document of its kind, given only ~A"
-      (path document)
-    (expect (managed-output-p path (list (make-target :claude-code nil nil)
-                                         (make-target :codex "codex" nil))
-                              (list (source document)))
-            :to-be nil)))
+  (it-each (("CLAUDE.md" "(skill \"a\" :description \"A.\")" nil)
+            ("rules/a.md" "(skill \"a\" :description \"A.\")" nil)
+            ("CLAUDE.md" "(output-style \"o\" :description \"O.\")" nil)
+            ("CLAUDE.md" "(rule-file \"r\" \"Text.\")" nil)
+            ("rules/a.md" "(rule-file \"r\" \"Text.\")" t)
+            ("skills/a/SKILL.md" "(instructions \"main\" \"Text.\")" t)
+            ("codex/agents/a.toml" "(skill \"a\" :description \"A.\")" t)
+            ("codex/skills/a/agents/openai.yaml" "(agent \"g\" :description \"G.\")" t))
+      "classifies ~A given only ~A as ~A"
+      (path document expected)
+    (expect (and (managed-output-p path (list (make-target :claude-code nil nil)
+                                              (make-target :codex "codex" nil))
+                                   (list (source document)))
+                 t)
+            :to-be expected)))
 
 (describe "generate-tree"
   (it "writes each document, then reports nothing to change on a second run"
@@ -107,6 +112,15 @@
       (expect (read-file output "CLAUDE.md") :to-equal "mine")
       (expect (read-file output "rules/mine.md") :to-equal "mine")))
 
+  (it "deletes a named target's last file of a kind once its source is gone"
+    (with-project (source output)
+      (write-sources source
+                     "project.lisp" "(project :targets ((:codex \"codex\")))"
+                     "skills/s/SKILL.lisp" "(skill \"s\" :description \"S.\")")
+      (write-file output "codex/agents/b.toml" "stale")
+      (expect (generate-tree source output)
+              :to-equal '((:write "codex/skills/s/SKILL.md") (:delete "codex/agents/b.toml")))))
+
   (it "deletes stale files inside a named target's directory"
     (with-project (source output)
       (write-sources source
@@ -129,7 +143,7 @@
     (with-project (source output)
       (write-sources source "elsewhere.lisp" "(agent \"b\" :description \"B.\")")
       (expect (nth-value 1 (generate-tree source output))
-              :to-satisfy (mentions "source path should be agents/b.lisp")))))
+              :to-satisfy (mentions "source path should be agents/b.lisp for agent \"b\"")))))
 
 (describe "facts"
   (it "renders a list fact as code spans and writes facts.json"

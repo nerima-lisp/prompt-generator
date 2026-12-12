@@ -234,20 +234,29 @@ when FORMAT writes nothing there."
                        '(:skill :command))))
                ((:pi :agents-md) nil)))))))
 
+(defparameter *root-claimed-kinds* '(:instructions :rule-file)
+  "Kinds whose files at the output root, CLAUDE.md and rules/, a user may also write by hand; the
+root target manages them only while it writes some document of the kind.")
+
 (defun managed-output-p (path targets documents)
-  "True when PATH, relative to the output root, is the facts file or a file of a kind one of TARGETS
-writes some of DOCUMENTS of. Files outside these shapes, such as a skill's scripts, and shapes of a
-kind the target writes nothing of, such as a hand-written CLAUDE.md in a project without
-instructions, are never written or deleted."
+  "True when PATH, relative to the output root, is the facts file or a file a target writes: any of
+its format's shapes inside a named target's directory, or at the root a shape the root target writes.
+A root shape of a kind in *ROOT-CLAIMED-KINDS* counts only while the target writes some of DOCUMENTS
+of that kind, so a hand-written CLAUDE.md stays in a project without instructions. Files outside
+these shapes, such as a skill's scripts, are never written or deleted."
   (let ((parts (split-path path)))
     (or (equal parts (list *facts-file*))
         (some (lambda (target)
-                (let* ((name (target-name target))
-                       (inner (if name
-                                  (and (rest parts) (string= (first parts) name) (rest parts))
-                                  parts))
-                       (kinds (and inner (managed-kinds (target-format target) inner))))
-                  (some (lambda (document)
-                          (and (member (document-kind document) kinds) (writes-p target document)))
-                        documents)))
+                (let ((name (target-name target)))
+                  (if name
+                      (and (rest parts) (string= (first parts) name)
+                           (managed-kinds (target-format target) (rest parts))
+                           t)
+                      (let ((kinds (managed-kinds (target-format target) parts)))
+                        (and kinds
+                             (or (notany (lambda (kind) (member kind *root-claimed-kinds*)) kinds)
+                                 (some (lambda (document)
+                                         (and (member (document-kind document) kinds)
+                                              (writes-p target document)))
+                                       documents)))))))
               targets))))

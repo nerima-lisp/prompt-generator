@@ -13,7 +13,7 @@
             :to-equal '()))
 
   (it-each (("(ref :skill \"missing\" \"Choosing the method\")" "ref to missing skill \"missing\"")
-            ("(ref :skill \"testing\" \"Gone\")" "ref to missing section \"Gone\"")
+            ("(ref :skill \"testing\" \"Gone\")" "ref to missing section \"Gone\" in skill \"testing\"")
             ("(ref :agent \"testing\" \"Choosing the method\")" "ref to missing agent"))
       "rejects ~A"
       (ref fragment)

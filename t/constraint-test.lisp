@@ -171,3 +171,11 @@
              (project-with ":constraints ((constraint \"no-model\" :kinds (:agent) :verdict :forbid :subject (:frontmatter \"model\") \"Why.\"))")
              (format nil "(agent \"a\" :description \"d\" ~A)" block))
             :to-satisfy (mentions fragment))))
+
+(describe "forbidden fields in the pi block"
+  (it "reports a forbidden field that the :pi block sets"
+    (expect (structure-problems
+             (project-with ":targets ((:pi \"pi\"))"
+                           ":constraints ((constraint \"c\" :kinds (:skill) :verdict :forbid :subject (:frontmatter \"disable-model-invocation\") \"Why.\"))")
+             "(skill \"s\" :description \"d\" :pi ((\"disable-model-invocation\" :true)))")
+            :to-satisfy (mentions "sets frontmatter field disable-model-invocation in its :pi block, which is forbidden"))))

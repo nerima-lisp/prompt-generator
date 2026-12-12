@@ -195,3 +195,10 @@ model_reasoning_effort = \"medium\"~%developer_instructions = \"Say \\\"hi\\\".\
     (expect (source-condition (format nil "(skill \"s\" :description \"d\" :frontmatter ((\"compatibility\" ~S)))"
                                       (make-string 501 :initial-element #\a)))
             :not :to-be nil)))
+
+(describe "Claude Code checks on code blocks"
+  (it "accepts a code block Claude Code would substitute in a document only other targets write"
+    (expect (target-problems *three-targets*
+                             "(output-style \"o\" :description \"d\" \"Style.\")"
+                             "(skill \"s\" :description \"d\" :targets (\"codex\") (code-block :language \"sh\" \"echo $1\"))")
+            :to-equal '())))

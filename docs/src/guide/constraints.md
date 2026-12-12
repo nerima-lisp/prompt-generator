@@ -33,7 +33,7 @@ The last element is the reason, a string that every violation repeats.
 
 | Subject | `:require` | `:forbid` |
 |---|---|---|
-| `(:frontmatter "key" ...)` | The Claude Code frontmatter (`:frontmatter` and `:claude-code`) sets the field, to one of `:values` when given. A longer path reaches into a map, such as `("metadata" "version")`. | No frontmatter block sets the field, `:codex` and `:pi` included, or none sets it to one of `:values` when given. |
+| `(:frontmatter "key" ...)` | The Claude Code frontmatter (`:frontmatter` and `:claude-code`) sets the field, to one of `:values` when given. A longer path reaches into a map, such as `("metadata" "version")`. | No frontmatter block sets the field, `:codex` and `:pi` included, or none sets it to one of `:values` when given. The field must still be one Claude Code reads for the kinds, such as `model`. |
 | `(:section "Title")` | A top-level section has this title. | No top-level section has it. |
 | `(:section-order "A" "B" ...)` | The listed sections that a document has appear in this order. | Not allowed. |
 | `(:preamble)` | Text comes before the first section. | No text comes before it. |

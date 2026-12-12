@@ -12,7 +12,7 @@ are what it calls, for use from a REPL or another tool.
 | `(render-document document)` | The Markdown text of one document. |
 | `(render-facts-json facts)` | The text of `facts.json`. |
 | `(yaml-scalar value)` | The frontmatter text for a string, `:true`, `:false`, or an integer. |
-| `(managed-output-p path targets)` | True for a relative path that one of TARGETS (a list of targets, such as `*default-targets*`) or the facts file owns; `generate` writes or deletes only such paths. |
+| `(managed-output-p path targets documents)` | True for a relative path that the facts file or one of TARGETS (a list of targets, such as `*default-targets*`) owns: any shape its format writes inside a named target's directory, or at the root, where `CLAUDE.md` and `rules/*.md` count only while DOCUMENTS include instructions or rule files. `generate` writes or deletes only such paths. |
 | `(generate-tree source output)` | Two values: the changes made, as `(:write path)` and `(:delete path)`, and the problems. Nothing is written when there are problems. |
 | `(check-tree source output)` | Problems, including every stale or extra managed file; empty when `output` is current. |
 | `(run arguments &key stdout stderr)` | The exit status of the command line given as a list of strings. |

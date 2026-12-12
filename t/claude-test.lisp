@@ -67,6 +67,10 @@
     (expect (frontmatter-of "(skill \"s\" :description \"d\" :frontmatter ((\"metadata\" ((\"on\" \"x\") (\"null\" \"y\") (\"No\" \"z\")))))")
             :to-equal (format nil "name: s~%description: d~%metadata:~%  \"on\": x~%  \"null\": \"y\"~%  \"No\": z~%")))
 
+  (it "quotes a reserved map key whose value is a map or a list"
+    (expect (frontmatter-of "(agent \"a\" :description \"d\" :claude-code ((\"hooks\" ((\"on\" ((\"no\" (\"x\"))))))))")
+            :to-equal (format nil "name: a~%description: d~%hooks:~%  \"on\":~%    \"no\":~%      - x~%")))
+
   (it "renders lists and lists of maps as YAML block sequences"
     (expect (frontmatter-of "(agent \"a\" :description \"d\" :claude-code ((\"tools\" (\"Read\" \"Grep\")) (\"hooks\" ((\"PreToolUse\" (((\"matcher\" \"Bash\") (\"hooks\" (((\"type\" \"command\") (\"command\" \"./check.sh\")))))))))))")
             :to-equal (format nil "name: a~%description: d~%tools:~%  - Read~%  - Grep~%hooks:~%  PreToolUse:~%    - matcher: Bash~%      hooks:~%        - type: command~%          command: \"./check.sh\"~%")))
