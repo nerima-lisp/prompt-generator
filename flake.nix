@@ -16,7 +16,7 @@
     };
 
     cl-text-similarity-kit = {
-      url = "github:nerima-lisp/cl-text-similarity-kit/v0.1.0";
+      url = "github:nerima-lisp/cl-text-similarity-kit/683cdce16efa9fa22b75db191aaf17401573cdc1";
       flake = false;
     };
 
