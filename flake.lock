@@ -27,17 +27,17 @@
     "cl-text-similarity-kit": {
       "flake": false,
       "locked": {
-        "lastModified": 1797159598,
-        "narHash": "sha256-kYSRS1F6dVednDsI8vKLkcZ3pPaMKPLSmfE+dSEkx0U=",
+        "lastModified": 1797162593,
+        "narHash": "sha256-MehFwFPJVnRicgIg6hgT1BnJWahORilWZ0tm8Ucj7f0=",
         "owner": "nerima-lisp",
         "repo": "cl-text-similarity-kit",
-        "rev": "683cdce16efa9fa22b75db191aaf17401573cdc1",
+        "rev": "412d0788333f1ef52585f93feefa87b922d592b5",
         "type": "github"
       },
       "original": {
         "owner": "nerima-lisp",
         "repo": "cl-text-similarity-kit",
-        "rev": "683cdce16efa9fa22b75db191aaf17401573cdc1",
+        "rev": "412d0788333f1ef52585f93feefa87b922d592b5",
         "type": "github"
       }
     },
