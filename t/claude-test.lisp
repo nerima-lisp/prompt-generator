@@ -103,10 +103,10 @@
 (describe "Claude Code files guide"
   (it "lists every field the reader accepts"
     (let ((guide (uiop:read-file-string
-                  (asdf:system-relative-pathname "prompt-generator" "docs/src/guide/claude-code.md"))))
+                  (asdf:system-relative-pathname "prompt-generator" "docs/src/guide/claude-code.org"))))
       (expect (loop for (kind . fields) in prompt-generator::*frontmatter-fields*
                     append (loop for (key) in fields
-                                 unless (search (format nil "`~A`" key) guide)
+                                 unless (search (format nil "=~A=" key) guide)
                                    collect key))
               :to-equal '()))))
 

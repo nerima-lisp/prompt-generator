@@ -7,10 +7,6 @@ description: >-
   flake-update workflows so the installer and Cachix wiring lives in exactly
   one place.
 
-# Copy this directory to <repo>/.github/actions/nix-setup/ verbatim.
-# It is the single place where the nix-installer and cachix-action SHAs are
-# pinned; bumping them here bumps every workflow in the repository.
-
 # NOTE: `actions/checkout` intentionally lives in the caller, not here: a
 # local composite action cannot check the repository out, because its own
 # action.yml is not on disk until after checkout has run.

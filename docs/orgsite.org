@@ -1,0 +1,20 @@
+#+TITLE: prompt-generator
+#+DESCRIPTION: Generate coding-agent prompt Markdown from checked Lisp sources.
+#+SITE_URL: https://nerima-lisp.github.io/prompt-generator/
+#+REPO_URL: https://github.com/nerima-lisp/prompt-generator
+
+- [[file:src/index.org][Home]]
+- [[file:src/getting-started.org][Getting started]]
+- Guide
+  - [[file:src/guide/source-format.org][Source format]]
+  - [[file:src/guide/targets.org][Targets]]
+  - [[file:src/guide/claude-code.org][Claude Code files]]
+  - [[file:src/guide/facts.org][Facts]]
+  - [[file:src/guide/label-sets.org][Label sets]]
+  - [[file:src/guide/rules.org][Rules]]
+  - [[file:src/guide/constraints.org][Constraints]]
+  - [[file:src/guide/workflow.org][Workflow]]
+- Reference
+  - [[file:src/reference/cli.org][Command line]]
+  - [[file:src/reference/checks.org][Checks]]
+  - [[file:src/reference/api.org][Lisp API]]

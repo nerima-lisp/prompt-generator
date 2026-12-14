@@ -1,0 +1,35 @@
+#+TITLE: Facts
+A fact is a value that both the prompts and something else, typically Nix configuration, depend on. Defining it once in the project keeps the two from drifting.
+
+#+begin_src lisp
+(project
+  :facts (("trusted-github-owners" ("takeokunn" "nerima-lisp"))
+          ("override-prefix" "ALLOW_DESTRUCTIVE_GIT=1")))
+#+end_src
+
+A string fact renders as written. A list fact renders as code spans separated by commas, so ="In repositories under (" (fact "trusted-github-owners") ")"= produces:
+
+#+begin_src markdown
+In repositories under (`takeokunn`, `nerima-lisp`)
+#+end_src
+
+* facts.json
+When the project defines facts, =generate= also writes =facts.json= at the output root, one key per fact in definition order:
+
+#+begin_src json
+{
+  "trusted-github-owners": ["takeokunn", "nerima-lisp"],
+  "override-prefix": "ALLOW_DESTRUCTIVE_GIT=1"
+}
+#+end_src
+
+A Nix consumer that has the prompt repository as an input, here named =ai-prompts=, reads the same values the prompts state. =facts.json= is committed, so this needs no build during evaluation (import from derivation):
+
+#+begin_src nix
+owners = (builtins.fromJSON (builtins.readFile "${ai-prompts}/facts.json")).trusted-github-owners;
+#+end_src
+
+* Rules
+- A =(fact "name")= with no definition is an error.
+- A defined fact that no document uses is an error, so a fact cannot outlive the prose that stated it.
+- A name is defined at most once, and a value is a non-empty string or a non-empty list of non-empty strings.

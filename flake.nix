@@ -5,9 +5,15 @@
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
     cl-nix-forge = {
-      url = "github:nerima-lisp/cl-nix-forge/v0.7.4";
+      url = "github:nerima-lisp/cl-nix-forge/v0.8.0";
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.treefmt-nix.follows = "treefmt-nix";
+      inputs.orgsite.follows = "orgsite";
+    };
+
+    orgsite = {
+      url = "github:nerima-lisp/orgsite/v0.1.0";
+      inputs.nixpkgs.follows = "nixpkgs";
     };
 
     cl-weave = {
@@ -31,6 +37,7 @@
       self,
       nixpkgs,
       cl-nix-forge,
+      orgsite,
       cl-weave,
       cl-text-similarity-kit,
       treefmt-nix,
@@ -58,7 +65,7 @@
       # ASDF resolves :build-pathname against the system's :pathname "src".
       executable.programPath = "src/prompt-generator";
       # The tests check that this guide lists every frontmatter field the reader accepts.
-      sourceInclude = [ ./docs/src/guide/claude-code.md ];
+      sourceInclude = [ ./docs/src/guide/claude-code.org ];
       lispDependencies = ctx: [
         (ctx.cl.lispDerivation {
           pname = "cl-text-similarity-kit";
@@ -79,6 +86,7 @@
         checks.executable = ctx.executable;
       };
       docs.root = ./docs;
+      docs.orgsite = orgsite;
       treefmt.evalModule = treefmt-nix.lib.evalModule;
     };
 }
