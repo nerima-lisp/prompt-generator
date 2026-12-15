@@ -17,6 +17,8 @@ Every document form is =(kind "id" option value ... body)=. The kind and id deci
 
 Every kind also accepts =:max-bytes= and =:max-lines=, see [[file:../reference/checks.org][Checks]], and every kind but =page= accepts =:targets=, see [[file:targets.org][Targets]].
 
+A project can define forms of its own with =(template ...)=; each use of one becomes a page. See [[file:templates.org][Templates]].
+
 An id is letters, digits, =.=, =_=, and =-=, starting with a letter or digit. A reference's id is ="<skill>/<name>"=, and the skill must exist. A page's id is its output path without =.md=: one or more such segments separated by =/=, such as ="docs/decisions/0026"=; see [[file:pages.org][Pages]].
 
 * Frontmatter
@@ -129,6 +131,7 @@ At most one source may hold a =project= form, conventionally =src/project.lisp=.
 |------------------------------------------+--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
 | =:description-budget=                    | Byte limit on the descriptions of skills, commands, and agents; see [[file:../reference/checks.org][Checks]].                                                                                                                                                |
 | =:facts=                                 | Named values; see [[file:facts.org][Facts]].                                                                                                                                                                                                                 |
+| =:guarded-facts=, =:fact-relations=      | Facts whose values no document may write out, and comparisons between numeric facts; see [[file:facts.org][Facts]].                                                                                                                                          |
 | =:principles=                            | Named principles that documents cite with =(principle "name")=, each as =("name" "url")=, where the URL is the principle's primary source. Every declared principle must be cited, and every citation must name a declared principle with the same spelling. |
 | =:unique-sentence-words=                 | When set, a sentence of at least this many words may appear in only one document; see [[file:../reference/checks.org][Checks]].                                                                                                                              |
 | =:max-sentence-words=                    | When set, no sentence may have more words than this; see [[file:../reference/checks.org][Checks]].                                                                                                                                                           |

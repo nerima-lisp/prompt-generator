@@ -393,7 +393,7 @@ list of entries, or a list of those values" key))
                 (let ((errors (block-field-errors key kind value)))
                   (when errors (source-fail path "~{~A~^; ~}" errors))))))))
 
-(defun parse-document (path kind form)
+(defun parse-document (path kind form &key template fields)
   (with-source-form (form)
     (let ((id (second form)))
       (unless (and (stringp id) (valid-id-p kind id))
@@ -405,7 +405,8 @@ list of entries, or a list of those values" key))
         (check-option-values path kind options)
         (multiple-value-bind (preamble sections) (parse-body path body)
           (let* ((document (%make-document :kind kind :id id :options options :preamble preamble
-                                           :sections sections :source-path path))
+                                           :sections sections :source-path path
+                                           :template template :fields fields))
                  (keys (mapcar #'first (document-frontmatter document)))
                  (repeated (find-if (lambda (key) (> (count key keys :test #'string=) 1)) keys)))
             (when repeated
@@ -430,6 +431,39 @@ list of entries, or a list of those values" key))
         (when (member (first entry) names :test #'string=)
           (source-fail path "fact ~S is defined twice" (first entry)))
         (push (first entry) names)))))
+
+;;; Fact options. Relations compare the single number in a fact's value, so a unit after the
+;;; number, as in "400 mm", does not change the comparison.
+
+(defparameter *relation-operators* '("<" "<=" "=" "/=" ">" ">="))
+
+(defun source-text (form)
+  "FORM printed as a source writes it, without package prefixes."
+  (with-standard-io-syntax
+    (let ((*package* (find-package '#:prompt-generator.source)))
+      (prin1-to-string form))))
+
+(defun parse-guarded-facts (path guarded facts)
+  (cond ((member guarded '(nil :all)) guarded)
+        ((not (and (listp guarded) (every #'stringp guarded)))
+         (source-fail path ":guarded-facts needs :all or a list of fact names"))
+        (t (dolist (name guarded guarded)
+             (with-source-error-form (name)
+               (unless (assoc name facts :test #'string=)
+                 (source-fail path ":guarded-facts names fact ~S, which :facts does not define" name))
+               (when (> (count name guarded :test #'string=) 1)
+                 (source-fail path ":guarded-facts names fact ~S twice" name)))))))
+
+(defun parse-fact-relations (path relations)
+  (unless (listp relations)
+    (source-fail path ":fact-relations needs a list of (<operator> <fact or number> <fact or number>) entries"))
+  (dolist (relation relations relations)
+    (with-source-error-form (relation)
+      (unless (and (consp relation) (= (length relation) 3) (symbolp (first relation))
+                   (member (symbol-name (first relation)) *relation-operators* :test #'string=)
+                   (every (lambda (operand) (or (stringp operand) (realp operand))) (rest relation)))
+        (source-fail path "fact relation ~A needs one of ~{~A~^ ~} and two operands, each a fact name or ~
+a number" (source-text relation) *relation-operators*)))))
 
 (defun parse-principles (path principles)
   (unless (listp principles)
@@ -592,13 +626,15 @@ applies only to the other formats" name))
         (split-options path (rest form) '(:description-budget :facts :actions :exhaustive :dimensions
                                           :require :forbid :constraints :exhaustive-kinds :targets
                                           :principles :unique-sentence-words :max-sentence-words
-                                          :similar-sentence-percent :shared-phrase-words :label-sets))
+                                          :similar-sentence-percent :shared-phrase-words :label-sets
+                                          :guarded-facts :fact-relations))
       (when body
         (source-fail path "project takes only options, got ~S" body))
       (destructuring-bind (&key description-budget facts actions exhaustive dimensions
                              ((:require required)) ((:forbid forbidden)) constraints exhaustive-kinds
                              targets principles unique-sentence-words max-sentence-words
-                             similar-sentence-percent shared-phrase-words label-sets)
+                             similar-sentence-percent shared-phrase-words label-sets guarded-facts
+                             fact-relations)
           options
         (with-source-error-form (description-budget)
           (unless (typep description-budget '(or null (integer 0)))
@@ -678,6 +714,10 @@ macOS and Windows file systems do")))
                       :exhaustive-kinds exhaustive-kinds
                       :targets (with-source-error-form (targets)
                                  (mapcar (lambda (form) (parse-target path form)) targets))
+                      :guarded-facts (with-source-error-form (guarded-facts)
+                                       (parse-guarded-facts path guarded-facts facts))
+                      :fact-relations (with-source-error-form (fact-relations)
+                                        (parse-fact-relations path fact-relations))
                       :source-path path)))))
 
 (defun parse-form (form &optional path)
@@ -781,20 +821,3 @@ label is the path relative to DIRECTORY."
     (loop for file in (source-files root)
           for label = (enough-namestring file root)
           collect (cons label (read-source-file file label)))))
-
-(defun parse-sources (entries)
-  "Parse ENTRIES, each (label . form). Returns the documents and the project, or NIL when no
-project form exists."
-  (let ((documents '()) (projects '()))
-    (loop for (label . form) in entries
-          for item = (parse-form form label)
-          do (if (project-p item) (push item projects) (push item documents)))
-    (when (rest projects)
-      (setf projects (nreverse projects))
-      (with-source-error-form ((second projects)) (source-fail (project-source-path (second projects)) "a second project form; the first is in ~A" (project-source-path (first projects)))))
-    (values (nreverse documents) (first projects))))
-
-(defun load-sources (directory)
-  "Read every .lisp file under DIRECTORY. Returns the documents and the project, or NIL when
-no project form exists. Source paths are relative to DIRECTORY."
-  (parse-sources (read-source-forms directory)))

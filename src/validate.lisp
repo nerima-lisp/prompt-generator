@@ -518,4 +518,7 @@ path it concerns. An empty list means the sources can be generated."
        (structure-errors documents project)
        (target-errors documents project)
        (phrase-errors documents project)
-       (label-set-errors documents project)))))
+       (label-set-errors documents project)
+       (template-errors documents)
+       (guarded-fact-errors documents project)
+       (fact-relation-errors project)))))

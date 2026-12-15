@@ -126,7 +126,45 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
   (options '() :type list :read-only t)
   (preamble '() :type list :read-only t)
   (sections '() :type list :read-only t)
+  (source-path nil :read-only t)
+  ;; The template a use site expanded from, and its field values as a plist of key to value.
+  (template nil :read-only t)
+  (fields '() :type list :read-only t))
+
+(defstruct (field (:constructor make-field (key label value-type required one-of unique disjoint retires)))
+  "One typed claim a template's documents state. VALUE-TYPE is :text, :date, :list, or :refs."
+  (key nil :type keyword :read-only t)
+  (label "" :type string :read-only t)
+  (value-type :text :type keyword :read-only t)
+  (required nil :type boolean :read-only t)
+  (one-of '() :type list :read-only t)
+  (unique nil :type boolean :read-only t)
+  (disjoint nil :type (or null keyword) :read-only t)
+  (retires '() :type list :read-only t))
+
+(defstruct (template (:constructor make-template
+                         (name kind directory fields status current sections separator source-path)))
+  "A project-defined document form: a use (NAME \"<id>\" :field value ... body) becomes a document
+of KIND at DIRECTORY/<id> that opens with its FIELDS as a list. STATUS names the field whose value
+is one of CURRENT for a current document; SECTIONS are the top-level sections every use contains,
+in order."
+  (name "" :type string :read-only t)
+  (kind nil :type keyword :read-only t)
+  (directory "" :type string :read-only t)
+  (fields '() :type list :read-only t)
+  (status nil :type (or null keyword) :read-only t)
+  (current '() :type list :read-only t)
+  (sections '() :type list :read-only t)
+  (separator ", " :type string :read-only t)
   (source-path nil :read-only t))
+
+(defun current-document-p (document)
+  "True unless DOCUMENT is a template use whose status is not one of the template's current values."
+  (let ((template (document-template document)))
+    (or (null template) (null (template-status template))
+        (and (member (getf (document-fields document) (template-status template))
+                     (template-current template) :test #'string=)
+             t))))
 
 (defparameter *subjects* '(:frontmatter :section :section-order :preamble :documents))
 
@@ -146,7 +184,7 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
                         (&key description-budget facts principles actions exhaustive dimensions
                            required-phrases forbidden-phrases unique-sentence-words
                            max-sentence-words similar-sentence-percent shared-phrase-words label-sets constraints
-                           exhaustive-kinds targets source-path)))
+                           exhaustive-kinds targets guarded-facts fact-relations source-path)))
   (description-budget nil :type (or null (integer 0)) :read-only t)
   (facts '() :type list :read-only t)
   ;; Each entry is (name url): the named principles documents may cite, with their sources.
@@ -166,6 +204,10 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
   (constraints '() :type list :read-only t)
   (exhaustive-kinds '() :type list :read-only t)
   (targets '() :type list :read-only t)
+  ;; :ALL or a list of fact names whose values documents must not write out.
+  (guarded-facts '() :type (or (eql :all) list) :read-only t)
+  ;; Each entry is (operator operand operand): a comparison between numeric facts or numbers.
+  (fact-relations '() :type list :read-only t)
   (source-path nil :read-only t))
 
 (defstruct (label-set (:constructor make-label-set (name labels definitions avoid)))

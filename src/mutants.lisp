@@ -136,11 +136,8 @@ BUILD returns the class's mutants, at most LIMIT of them."
   "The entries of ENTRIES that hold documents, with their positions."
   (loop for (label . form) in entries
         for position from 0
-        unless (operator-name-p form "PROJECT")
+        unless (or (operator-name-p form "PROJECT") (operator-name-p form "TEMPLATE"))
           collect (list position label form)))
-
-(defun form-id (form)
-  (second form))
 
 (defun mutate-entry (entries position form)
   (replace-at entries position (cons (car (nth position entries)) form)))
@@ -213,7 +210,7 @@ kind to name instead."
    (make-mutant-class
     "renamed-section" "ref to missing section" (constantly t)
     (lambda (entries documents project limit)
-      (declare (ignore documents project))
+      (declare (ignore project))
       (let ((targets '()))
         (loop for (nil nil form) in (document-entries entries)
               do (map-part-lists (lambda (list)
@@ -222,15 +219,17 @@ kind to name instead."
                                        (pushnew (rest item) targets :test #'equal))))
                                  form))
         (loop for (kind id title) in (reverse targets)
-              for count from 0 below limit
-              for position = (position-if (lambda (entry)
-                                            (let ((form (cdr entry)))
-                                              (and (eq (cdr (assoc (symbol-name (car form))
-                                                                   *document-operators*
-                                                                   :test #'string=))
-                                                       kind)
-                                                   (equal (form-id form) id))))
-                                          entries)
+              for document = (find-document documents kind id)
+              for template = (and document (document-template document))
+              for position = (and document
+                                  (not (and template
+                                            (member title (template-sections template)
+                                                    :test #'string=)))
+                                  (position (document-source-path document) entries
+                                            :key #'car :test #'equal))
+              when position
+                count t into count
+              while (<= count limit)
               when position
                 collect (list "renamed-section" (car (nth position entries))
                               (format nil "renamed section ~S" title)
@@ -429,6 +428,21 @@ kind to name instead."
                              (list (format nil "Word~{ ~A~}." (make-list (1- count)
                                                                          :initial-element "word")))
                              (format nil "wrote a sentence of ~D words" count)))))))
+   (make-mutant-class
+    "copied-fact" "the value of fact" (lambda (documents project)
+                                        (declare (ignore documents))
+                                        (and project (project-guarded-facts project)))
+    (lambda (entries documents project limit)
+      (declare (ignore documents))
+      (let ((guarded (project-guarded-facts project))
+            (position (first (first (document-entries entries)))))
+        (insertion-mutants
+         "copied-fact" entries limit
+         (loop for (name value) in (project-facts project)
+               for text = (if (listp value) (first value) value)
+               when (or (eq guarded :all) (member name guarded :test #'string=))
+                 collect (list position (list (format nil "Keep it at ~A." text))
+                               (format nil "wrote the value of fact ~S" name)))))))
    (make-mutant-class
     "negated-sentence" nil (constantly t)
     (lambda (entries documents project limit)

@@ -70,7 +70,7 @@ section and may hold a rule on its own action."
       (expect (mapcar #'first (remove-if-not #'second rows))
               :to-equal '("renamed-section" "plain-mention" "wrong-ref-name" "plain-reference-path"
                           "contradicting-rule" "repeated-sentence" "shared-phrase" "forbidden-phrase"
-                          "avoided-alias" "unmarked-shared-label" "long-sentence"))
+                          "avoided-alias" "unmarked-shared-label" "long-sentence" "copied-fact"))
       (loop for (name targeted enabled count survivors) in rows
             when (and targeted enabled)
               do (expect (list name enabled (plusp count) survivors) :to-equal (list name t t '())))))
@@ -131,6 +131,7 @@ forbidden-phrase - - -~@
 avoided-alias - - -~@
 unmarked-shared-label 2 2 0~@
 long-sentence - - -~@
+copied-fact - - -~@
 negated-sentence 0 0 0~@
 dropped-condition 0 0 0~@
 rule-text-changed 2 0 2~%"))))

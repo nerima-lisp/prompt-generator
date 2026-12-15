@@ -33,3 +33,29 @@ owners = (builtins.fromJSON (builtins.readFile "${ai-prompts}/facts.json")).trus
 - A =(fact "name")= with no definition is an error.
 - A defined fact that no document uses is an error, so a fact cannot outlive the prose that stated it.
 - A name is defined at most once, and a value is a non-empty string or a non-empty list of non-empty strings.
+
+* Guarded facts
+A value written out in prose stops following the fact: after the fact changes, the copy still states the old value. =:guarded-facts= reports such copies for the facts it names, or for every fact with =:all=:
+
+#+begin_src lisp
+(project
+  :facts (("pro-price" "$19"))
+  :guarded-facts ("pro-price"))
+#+end_src
+
+With =:all= in place of the list, every fact is guarded. A page whose source says ="Pro costs $19."= then makes =check= report =writes "$19", the value of fact "pro-price"; write (fact "pro-price") so the two cannot drift apart=. The check reads the strings a source writes, its section titles, and string option values such as =:title= and =:description=. Text inside code spans and code blocks, the text that =(fact ...)= renders, and the field list of a [[file:templates.org][template]] use are not read. Each item of a list fact is checked. A value that starts with an ASCII letter or digit matches only where no ASCII letter or digit comes before it, a value that ends in a digit matches only where no further digit follows, and a value that ends in an ASCII letter matches only where no ASCII letter or digit follows, so ="400"= matches =400mm= but not =4000=, =1.400=, or =v400=. Guard a fact whose value is specific enough to mean the fact wherever it appears; a short value such as ="20"= would also match unrelated numbers.
+
+* Fact relations
+=:fact-relations= states how numeric facts compare, so =check= reports a change to one of them that breaks the relation:
+
+#+begin_src lisp
+(project
+  :facts (("free-ai-limit" "20 per month")
+          ("pro-ai-limit" "60 per month")
+          ("pro-price" "$19"))
+  :fact-relations ((< "free-ai-limit" "pro-ai-limit")
+                   (<= "pro-price" 20)))
+#+end_src
+
+Each entry is =(operator operand operand)=, where the operator is one of =<=, =<==, ===, =/==, =>=, and =>==, and each operand is a fact name or a number. A fact operand must be a string fact that holds exactly one number: ASCII digits with optional comma groups and a decimal part, such as =1,980= or =0.5=, and a minus sign when a =-= that follows no letter or digit comes right before the digits, as in =-5 °C=. A second decimal point ends the number, so =1.2.3= holds two numbers. The text around the number, such as a unit or a currency sign, is ignored, so make sure the facts in one relation use the same unit. If =pro-ai-limit= changes to ="10 per month"=, the first relation reports =fact relation (< "free-ai-limit" "pro-ai-limit") does not hold for "20 per month" and "10 per month"=. A decimal written in a relation, such as =0.5=, is read as a single-float, which keeps about seven significant digits, and the fact's number is rounded to the same precision before the comparison. A relation does not count as a use of its facts: each fact must still appear in a document.
+

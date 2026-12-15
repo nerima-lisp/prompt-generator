@@ -44,19 +44,20 @@ survived plain-mention in agents/review.lisp: wrote ref "Output" as quoted text
 
 A targeted class seeds a defect that one check exists to catch. The "next document" is the next in source order, wrapping around to the first.
 
-| Class                   | Defect                                                                                        | Targeted check             | Enabled when            |
-|-------------------------+-----------------------------------------------------------------------------------------------+----------------------------+-------------------------|
-| =renamed-section=       | A section that a =ref= targets gets " (renamed)" appended to its title                        | =ref=                      | always                  |
-| =plain-mention=         | A =ref= with a title becomes the title in quotes                                              | Plain section mentions     | always                  |
-| =wrong-ref-name=        | In "the alpha agent's" before a =ref=, the name becomes another document of the ref's kind    | Document names before refs | always                  |
-| =plain-reference-path=  | A reference link becomes its plain =references/<name>.md= path                                | Plain reference paths      | a reference link exists |
-| =contradicting-rule=    | A copy of a rule with another verdict goes into the next document                             | Rule disagreement          | a rule exists           |
-| =repeated-sentence=     | A sentence of one document goes into the next                                                 | =:unique-sentence-words=   | the option is set       |
-| =shared-phrase=         | The first qualifying run of one document goes into the next                                   | =:shared-phrase-words=     | the option is set       |
-| =forbidden-phrase=      | "Do this =<phrase>=." goes into the first document the phrase does not except | =:forbid=                  | the option is set       |
-| =avoided-alias=         | "Use the =<alias>=." goes into the first document                            | =:avoid= in =:label-sets=  | an alias is declared    |
-| =unmarked-shared-label= | A =label= of a label that two sets share becomes plain text                                   | Label sets                 | such a label is marked  |
-| =long-sentence=         | A sentence one word over the limit goes into each document                                    | =:max-sentence-words=      | the option is set       |
+| Class                   | Defect                                                                                     | Targeted check             | Enabled when            |
+|-------------------------+--------------------------------------------------------------------------------------------+----------------------------+-------------------------|
+| =renamed-section=       | A section that a =ref= targets gets " (renamed)" appended to its title                     | =ref=                      | always                  |
+| =plain-mention=         | A =ref= with a title becomes the title in quotes                                           | Plain section mentions     | always                  |
+| =wrong-ref-name=        | In "the alpha agent's" before a =ref=, the name becomes another document of the ref's kind | Document names before refs | always                  |
+| =plain-reference-path=  | A reference link becomes its plain =references/<name>.md= path                             | Plain reference paths      | a reference link exists |
+| =contradicting-rule=    | A copy of a rule with another verdict goes into the next document                          | Rule disagreement          | a rule exists           |
+| =repeated-sentence=     | A sentence of one document goes into the next                                              | =:unique-sentence-words=   | the option is set       |
+| =shared-phrase=         | The first qualifying run of one document goes into the next                                | =:shared-phrase-words=     | the option is set       |
+| =forbidden-phrase=      | "Do this =<phrase>=." goes into the first document the phrase does not except              | =:forbid=                  | the option is set       |
+| =avoided-alias=         | "Use the =<alias>=." goes into the first document                                          | =:avoid= in =:label-sets=  | an alias is declared    |
+| =unmarked-shared-label= | A =label= of a label that two sets share becomes plain text                                | Label sets                 | such a label is marked  |
+| =long-sentence=         | A sentence one word over the limit goes into each document                                 | =:max-sentence-words=      | the option is set       |
+| =copied-fact=           | "Keep it at =<value>=." goes into the first document, for each guarded fact                | =:guarded-facts=           | the option is set       |
 
 An inserted sentence becomes a new paragraph at the end of the document's first section, before its subsections, or at the end of the preamble when the document has no section.
 

@@ -1,0 +1,103 @@
+#+TITLE: Templates
+A template defines a document form of your own, such as a decision record, and the claims its documents make. Each use of the form becomes a [[file:pages.org][page]] that opens with its claims as a list. Checks then compare those claims across documents: a superseded decision that a current page still links to, a topic that two current decisions both settle, or a value one decision excludes and another covers.
+
+A template is data. The generator expands each use by substitution and runs no code from the project, so reading a template is as safe as reading any other source.
+
+* Defining a template
+A template is a source file of its own holding one =(template "<name>" ...)= form, anywhere under the source root. Create =src/templates/adr.lisp=:
+
+#+begin_src lisp
+(template "adr"
+  :kind :page
+  :directory "docs/decisions"
+  :fields ((:status :label "Status" :required :true
+            :one-of ("accepted" "superseded" "partly superseded" "rejected"))
+           (:date :label "Date" :type :date :required :true)
+           (:supersedes :label "Supersedes" :type :refs :retires ("superseded"))
+           (:partly-supersedes :label "Partly supersedes" :type :refs
+            :retires ("partly superseded"))
+           (:decides :label "Decides" :type :list :unique :true)
+           (:covers :label "Covers" :type :list)
+           (:excludes :label "Excludes" :type :list :disjoint :covers))
+  :status :status
+  :current ("accepted" "partly superseded")
+  :sections ("Context" "Decision"))
+#+end_src
+
+| Option       | Meaning                                                                                                                             |
+|--------------+-------------------------------------------------------------------------------------------------------------------------------------|
+| =:kind=      | Required. =:page=, the only kind a template expands into.                                                                           |
+| =:directory= | Required. The page id prefix: a use with id ="0037-chat"= becomes the page ="docs/decisions/0037-chat"=.                            |
+| =:fields=    | The claims a use states, each =(:key option ...)=, in the order the page lists them. =:title= is not a field name: it is the title. |
+| =:status=    | The field whose value tells whether a document is current. It must be a required =:text= field with =:one-of=.                      |
+| =:current=   | The =:status= values of a current document. Required with =:status=. Without =:status=, every use is current.                       |
+| =:sections=  | Top-level section titles every use contains in this order. Other sections may come between and after them.                          |
+| =:separator= | The text between the values of a =:list= or =:refs= field; =", "= by default.                                                       |
+
+The template's name becomes the form's operator, so =(adr ...)= uses the template above. A name cannot be =project=, =template=, or a document kind's operator such as =page=, and two templates cannot share a name, compared ignoring case.
+
+* Fields
+| Option      | Meaning                                                                                                                                                                                                                                                                                                                                                                          |
+|-------------+----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| =:label=    | Required. The text before the value in the page's list, as in =- Status: accepted=.                                                                                                                                                                                                                                                                                              |
+| =:type=     | =:text= (default), a non-blank string; =:date=, a real calendar date as =YYYY-MM-DD=; =:list=, a list of distinct strings; =:refs=, a list of distinct ids of other uses of the same template, written as the use's id, such as ="0036-manual-primary"=, not the page id.                                                                                                        |
+| =:required= | =:true= when every use must state the field.                                                                                                                                                                                                                                                                                                                                     |
+| =:one-of=   | For =:text= and =:list=: the values the field accepts.                                                                                                                                                                                                                                                                                                                           |
+| =:unique=   | =:true= when no value may appear in this field of two current documents.                                                                                                                                                                                                                                                                                                         |
+| =:disjoint= | For =:text= and =:list=: another such field. No value of this field in a current document may appear in the other field of any current document, the same one included.                                                                                                                                                                                                          |
+| =:retires=  | For =:refs=: the =:status= values that record a replacement, such as "superseded". Each target of this field must have one of them, and each use whose status is one of them must be the target of such a field in some use. A value here may also be in =:current=, as "partly superseded" is above: the replaced part moves to the new decision while the rest stays in force. |
+
+* Using a template
+A use is =(<name> "<id>" :title "<title>" :<field> value ... body)=. The source sits at the page's path, so this one is =src/docs/decisions/0037-chat-primary.lisp=:
+
+#+begin_src lisp
+(adr "0037-chat-primary" :title "0037 Chat first"
+  :status "accepted" :date "2026-12-15"
+  :supersedes ("0036-manual-primary") :decides ("primary interaction")
+  (section "Context" "Manual placement exposed too many settings.")
+  (section "Decision" "Chat is the primary interaction."))
+#+end_src
+
+=generate= writes =docs/decisions/0037-chat-primary.md=:
+
+#+begin_src markdown
+# 0037 Chat first
+
+- Status: accepted
+- Date: 2026-12-15
+- Supersedes: [0036-manual-primary](0036-manual-primary.md)
+- Decides: primary interaction
+
+## Context
+
+Manual placement exposed too many settings.
+
+## Decision
+
+Chat is the primary interaction.
+#+end_src
+
+The list holds one item per field the use states, in =:fields= order. A =:refs= value becomes a link to each target page. A use takes =:title= and its fields and no other option, so =:max-bytes= and =:max-lines= are not available. Once expanded, the use is a page: other pages link to it with =(link (:page "docs/decisions/0037-chat-primary") ...)=, and its body takes the forms in [[file:source-format.org][Source format]].
+
+A use may come before its template in path order. A use of a name that no template defines is an unknown form.
+
+* Checks
+These stop reading the sources, and the message names the use's file and the line of the value:
+
+- an option that is neither =:title= nor a field, a missing =:required= field, a value of the wrong type, or a value outside =:one-of=, as in =adr field :DATE needs a YYYY-MM-DD date, got "2026-12-32"=;
+- a use without the =:sections= in order.
+
+These are collected with the other [[file:../reference/checks.org][checks]]:
+
+| Check                                                    | Example message                                                                                                                    |
+|----------------------------------------------------------+------------------------------------------------------------------------------------------------------------------------------------|
+| A link to a retired document                             | =links to adr "docs/decisions/0036-manual-primary", whose status is "superseded"; link "docs/decisions/0037-chat-primary" instead= |
+| A target with the wrong status                           | =adr ... retires "0036-manual-primary" in :SUPERSEDES, but its status is "accepted"; expected one of "superseded"=                 |
+| A retirement nobody records                              | =adr ... has status "superseded", but no adr names it in :SUPERSEDES or :PARTLY-SUPERSEDES=                                        |
+| A =:refs= target of another form, or the document itself | =adr field :SUPERSEDES names "notes", which is not a use of template "adr"=, =adr field :SUPERSEDES names the document itself=     |
+| =:unique=                                                | =adr ... and adr ... both state "primary interaction" in :DECIDES; only one current adr may=                                       |
+| =:disjoint=                                              | =adr ... states "sunlight map" in :EXCLUDES, but adr ... states it in :COVERS=                                                     |
+
+A retired document is a use whose status is not in =:current=. Only current documents and pages that are not uses are checked for links to one, so a superseded decision may still link to the decision it superseded. A document may also link to a document it retires.
+
+The checks see only what the fields state. Prose that contradicts a field, or two decisions that settle the same question under different =:decides= values, pass. Write the claim that other documents depend on as a field value, and keep its spelling the same across uses. A field value is a plain string: it cannot hold =(fact ...)=, and [[file:facts.org::*Guarded facts][guarded facts]] do not read the field list.
