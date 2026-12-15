@@ -262,4 +262,3 @@
                                             (cons "notes/a.lisp" (q "(page 'notes/a' (fact 'aisle') ' wide on the ' (fact 'plan') ' plan.')"))))))
       (expect (find "copied-fact" rows :key #'first :test #'string=)
               :to-equal '("copied-fact" "the value of fact" t 1 ())))))
-
