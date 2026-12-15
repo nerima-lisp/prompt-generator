@@ -93,9 +93,9 @@ of the output style it names, or NIL when there is nothing to write."
        (when text (list (cons (target-path target :instructions nil) text))))
      (loop for document in documents
            for kind = (document-kind document)
-           for path = (target-path target kind (document-id document))
-           when (and (writes-p target document) (member kind (format-kinds format))
-                     (not (eq kind :instructions)))
+           for path = (and (member kind (format-kinds format))
+                           (target-path target kind (document-id document)))
+           when (and path (writes-p target document) (not (eq kind :instructions)))
              collect (cons path (if (and (eq format :codex) (eq kind :agent))
                                     (render-codex-agent document path)
                                     (render-document document
@@ -119,7 +119,10 @@ of the output style it names, or NIL when there is nothing to write."
         (document-parts document)))
 
 (defun document-target-errors (document documents targets)
-  "Why DOCUMENT cannot be written to the targets it names or that write it."
+  "Why DOCUMENT cannot be written to the targets it names or that write it. A page is written
+outside every target."
+  (when (eq (document-kind document) :page)
+    (return-from document-target-errors '()))
   (let ((writers (remove-if-not (lambda (target) (writes-p target document)) targets))
         (kind (document-kind document)))
     (append
@@ -157,7 +160,8 @@ limit it with :targets to claude-code targets"
                                                (link-target part))
                         for linked = (and link-target
                                           (find-document documents (car link-target) (cdr link-target)))
-                        when (and linked (not (writes-p target linked)))
+                        when (and linked (not (eq (document-kind linked) :page))
+                                  (not (writes-p target linked)))
                           collect (remember-source-line (format nil "links to ~(~A~) ~S, which ~A does not write" (car link-target) (cdr link-target) (target-label target)) (source-line part)))))))
 
 (defun target-errors (documents project)
@@ -176,6 +180,13 @@ limit it with :targets to claude-code targets"
            append (mapcar (lambda (message)
                             (format nil "~@[~A: ~]~A" (source-location (document-source-path document) (if (source-line message) message document)) message))
                           (document-target-errors document documents targets)))
+     (loop for document in documents
+           for path = (document-layout-path document)
+           for target = (and (eq (document-kind document) :page) (target-claiming path targets))
+           when target
+             collect (format nil "~@[~A: ~]~A would write ~A, which ~A manages; choose another id"
+                             (source-location (document-source-path document) document)
+                             (document-label document) path (target-label target)))
      (loop for target in targets
            for paths = (mapcar #'car (target-outputs target documents))
            append (loop for (path . rest) on paths
@@ -194,10 +205,13 @@ limit it with :targets to claude-code targets"
                                             (target-label target) title)))))))
 
 (defun outputs (documents project)
-  "Every generated file as (path . text)."
+  "Every generated file as (path . text): each target's files, then each page, then the facts."
   (with-project-values (project)
     (append (loop for target in (project-target-list project)
                   append (target-outputs target documents))
+            (loop for document in documents
+                  when (eq (document-kind document) :page)
+                    collect (cons (document-layout-path document) (render-document document)))
             (when *facts*
               (list (cons *facts-file* (render-facts-json *facts*)))))))
 
@@ -229,6 +243,29 @@ when FORMAT writes nothing there."
                             (string= (fourth parts) "openai.yaml"))
                        '(:skill :command))))
                ((:pi :agents-md) nil)))))))
+
+(defun target-claiming (path targets)
+  "The first of TARGETS that has a file shape at PATH, compared ignoring case because macOS and
+Windows file systems are case-insensitive by default, or NIL."
+  (let ((parts (split-path (string-downcase path))))
+    (find-if (lambda (target)
+               (let ((name (target-name target)))
+                 (if name
+                     (and (rest parts) (string= (first parts) (string-downcase name))
+                          (managed-kinds-ignoring-case (target-format target) (rest parts)))
+                     (managed-kinds-ignoring-case (target-format target) parts))))
+             targets)))
+
+(defun managed-kinds-ignoring-case (format parts)
+  "MANAGED-KINDS for PARTS, given in lower case, matched against FORMAT's shapes in any case."
+  (some (lambda (shape) (managed-kinds format shape))
+        (list parts
+              (mapcar (lambda (part)
+                        (cond ((string= part "skill.md") "SKILL.md")
+                              ((string= part (string-downcase (instruction-file format)))
+                               (instruction-file format))
+                              (t part)))
+                      parts))))
 
 (defparameter *root-claimed-kinds* '(:instructions :rule-file)
   "Kinds whose files at the output root, CLAUDE.md and rules/, a user may also write by hand; the

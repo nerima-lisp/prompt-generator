@@ -13,7 +13,7 @@
 ;;; are Markdown copied verbatim, REFs, which render as the quoted title of a section, FACT-REFs,
 ;;; which render a project fact, RULEs and LINKs, which hold inline parts of their own. A run of
 ;;; consecutive inline parts renders as one text block. Block parts are ITEM-LISTs, CODE-BLOCKs,
-;;; and TABLEs; every block is separated from the next by one blank line.
+;;; TABLEs, and BLOCKQUOTEs; every block is separated from the next by one blank line.
 
 (defstruct (ref (:constructor make-ref (kind id title)))
   (kind nil :type keyword :read-only t)
@@ -84,6 +84,10 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
   (columns '() :type list :read-only t)
   (rows '() :type list :read-only t))
 
+(defstruct (blockquote (:constructor make-blockquote (parts)))
+  "A block quote of PARTS, inline parts and blocks rendered as a body with each line quoted."
+  (parts '() :type list :read-only t))
+
 (defun longest-backtick-run (text)
   (loop with longest = 0 and run = 0
         for char across text
@@ -93,7 +97,7 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
         finally (return longest)))
 
 (defun block-part-p (part)
-  (or (item-list-p part) (code-block-p part) (table-p part) (glossary-p part)))
+  (or (item-list-p part) (code-block-p part) (table-p part) (glossary-p part) (blockquote-p part)))
 
 (defun list-kind (part)
   ":ol or :ul for a block that renders as that kind of Markdown list, or NIL."
@@ -105,6 +109,7 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
   (typecase part
     (rule (rule-body part))
     (link (link-parts part))
+    (blockquote (blockquote-parts part))
     (item-list (loop for item in (item-list-items part)
                      append (append (list-item-parts item) (list-item-blocks item))))
     (table (loop for cell in (append (table-columns part) (reduce #'append (table-rows part)))
@@ -216,10 +221,13 @@ rendering."
     (:command :required (:argument-hint :description) :optional (:frontmatter :claude-code :codex :pi))
     (:agent :required (:description) :optional (:name :claude-code :codex))
     (:output-style :required (:description) :optional (:claude-code))
-    (:rule-file :required () :optional (:claude-code)))
+    (:rule-file :required () :optional (:claude-code))
+    (:page :required () :optional (:title)))
   "Each document kind with the options it requires and the options it also accepts. Every kind
-also accepts :max-bytes, :max-lines, and :targets. :frontmatter holds the Agent Skills fields every
-target writes; :claude-code, :codex, and :pi hold the fields only that agent reads.")
+also accepts :max-bytes and :max-lines, and every kind but :page accepts :targets. :frontmatter
+holds the Agent Skills fields every target writes; :claude-code, :codex, and :pi hold the fields
+only that agent reads. A page is written once at its id under the output root, outside every
+target.")
 
 (defparameter *common-options* '(:max-bytes :max-lines :targets))
 
@@ -228,7 +236,8 @@ target writes; :claude-code, :codex, and :pi hold the fields only that agent rea
 
 (defun kind-options (kind)
   (let ((spec (kind-spec kind)))
-    (append (getf spec :required) (getf spec :optional) *common-options*)))
+    (append (getf spec :required) (getf spec :optional)
+            (if (eq kind :page) (remove :targets *common-options*) *common-options*))))
 
 (defun document-option (document key)
   (getf (document-options document) key))
@@ -250,7 +259,8 @@ target writes; :claude-code, :codex, and :pi hold the fields only that agent rea
     (:command (format nil "commands/~A/SKILL.md" id))
     (:agent (format nil "agents/~A.md" id))
     (:output-style (format nil "output-styles/~A.md" id))
-    (:rule-file (format nil "rules/~A.md" id))))
+    (:rule-file (format nil "rules/~A.md" id))
+    (:page (format nil "~A.md" id))))
 
 (defun document-layout-path (document)
   "DOCUMENT's path in the source layout, which its source file mirrors with a .lisp extension."
@@ -266,7 +276,7 @@ target writes; :claude-code, :codex, and :pi hold the fields only that agent rea
                         (document-option document :claude-code)))
         (description (document-option document :description)))
     (ecase (document-kind document)
-      ((:instructions :reference) nil)
+      ((:instructions :reference :page) nil)
       ((:skill :output-style)
        (list* (list "name" (document-id document)) (list "description" description) extras))
       (:command

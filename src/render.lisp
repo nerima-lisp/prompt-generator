@@ -102,7 +102,7 @@ validation reports."
   (let ((target (link-target link)))
     (if (stringp target)
         target
-        (relative-path *document-path* (if *target*
+        (relative-path *document-path* (if (and *target* (not (eq (car target) :page)))
                                            (target-path *target* (car target) (cdr target))
                                            (output-path-for (car target) (cdr target)))))))
 
@@ -198,9 +198,23 @@ as a visible placeholder, which validation reports."
                       collect (format nil "~A~@[: ~A~]" label definition)))
         (format nil "- <undeclared label set ~A>" (glossary-set glossary)))))
 
+(defvar *quote-markers* t
+  "When NIL, a block quote renders as its body alone, so that the sentence checks read its text
+and blocks as they read the rest of the document.")
+
+(defun render-blockquote (quote)
+  "The body of QUOTE with \"> \" before each line, and \">\" alone on its blank lines."
+  (if (not *quote-markers*)
+      (render-body (blockquote-parts quote))
+      (format nil "~{~:[>~;> ~:*~A~]~^~%~}"
+          (mapcar (lambda (line) (and (plusp (length line)) line))
+                  (uiop:split-string (render-body (blockquote-parts quote))
+                                     :separator '(#\Newline))))))
+
 (defun render-block (block)
   (etypecase block
     (glossary (render-glossary block))
+    (blockquote (render-blockquote block))
     (item-list (render-item-list block))
     (code-block (render-code-block block))
     (table (render-table block))))

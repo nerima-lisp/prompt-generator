@@ -136,6 +136,7 @@
                                                append (append (list (cons (format nil "~%~vA" width "") item))
                                                               (indent (render-part child) width))))))
                  (string #\Newline)))
+               (blockquote (body (blockquote-parts part)))
                (t (list (cons (render-block part) part)))))
            (body (parts)
              (separate (mapcar (lambda (part) (if (listp part) (inline part) (render-part part)))
@@ -206,9 +207,10 @@
 (defun document-sentences (document)
   "The distinct sentences of DOCUMENT's paragraphs, list items, and headings, normalized."
   (multiple-value-bind (text origins)
-      (if (source-line document)
-          (document-provenance document)
-          (values (render-document document :frontmatter nil) nil))
+      (let ((*quote-markers* nil))
+        (if (source-line document)
+            (document-provenance document)
+            (values (render-document document :frontmatter nil) nil)))
     (multiple-value-bind (blocks maps) (prose-blocks text origins)
       (remove-duplicates
        (loop for block in blocks for map in maps append (sentences block map))
@@ -313,6 +315,8 @@ other lines continue one, which a numbered item interrupts only when it is numbe
      (block-error (code-block-text block) (format nil "~A, code block" place)))
     (table
      (located-messages (loop for cell in (append (table-columns block) (reduce #'append (table-rows block))) for text = (render-parts cell) unless (notany #'line-break-or-control-p text) collect (format nil "~A: table cell ~S is not one line" place text)) block))
+    (blockquote
+     (located-messages (body-errors (blockquote-parts block) (format nil "~A, block quote" place)) block))
     (glossary '())))
 
 (defun body-errors (parts place)
@@ -342,10 +346,20 @@ other lines continue one, which a numbered item interrupts only when it is numbe
     (append errors (section-errors (document-sections document) 2))))
 
 (defun link-errors (document documents)
-  (loop for part in (document-parts document)
-        when (and (link-p part) (consp (link-target part))
-                  (not (find-document documents (car (link-target part)) (cdr (link-target part)))))
-          collect (remember-source-line (format nil "link to missing ~(~A~) ~S" (car (link-target part)) (cdr (link-target part))) (source-line part))))
+  "Document links to missing documents, and links that cross between pages, which sit at the
+output root, and the other kinds, which each target writes under its own directory."
+  (loop with page-p = (eq (document-kind document) :page)
+        for part in (document-parts document)
+        for (kind . id) = (and (link-p part) (consp (link-target part)) (link-target part))
+        for message = (cond ((null kind) nil)
+                            ((not (find-document documents kind id))
+                             (format nil "link to missing ~(~A~) ~S" kind id))
+                            ((and page-p (not (eq kind :page)))
+                             (format nil "a page links only to pages and URLs, not to ~(~A~) ~S" kind id))
+                            ((and (not page-p) (eq kind :page))
+                             (format nil "links to page ~S, but only a page links to a page" id)))
+        when message
+          collect (remember-source-line message (source-line part))))
 
 (defun shell-position-errors (document)
   "Shell substitutions that follow other text without a space, which Claude Code leaves as text."

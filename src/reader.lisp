@@ -7,7 +7,8 @@
     ("COMMAND" . :command)
     ("AGENT" . :agent)
     ("OUTPUT-STYLE" . :output-style)
-    ("RULE-FILE" . :rule-file)))
+    ("RULE-FILE" . :rule-file)
+    ("PAGE" . :page)))
 
 (defun operator-name-p (form name)
   (and (consp form) (symbolp (car form)) (string= (symbol-name (car form)) name)))
@@ -18,12 +19,16 @@
        (every (lambda (char) (or (alphanumericp char) (find char "._-"))) string)))
 
 (defun valid-id-p (kind id)
-  (if (eq kind :reference)
-      (let ((slash (position #\/ id)))
-        (and slash
-             (id-segment-p (subseq id 0 slash))
-             (id-segment-p (subseq id (1+ slash)))))
-      (id-segment-p id)))
+  "True when ID names a document of KIND: a reference id is \"skill/name\", and a page id is a
+path of one or more segments separated by /."
+  (case kind
+    (:reference
+     (let ((slash (position #\/ id)))
+       (and slash
+            (id-segment-p (subseq id 0 slash))
+            (id-segment-p (subseq id (1+ slash))))))
+    (:page (and (plusp (length id)) (every #'id-segment-p (split-path id))))
+    (t (id-segment-p id))))
 
 (defun split-options (path list allowed)
   "Split LIST into a plist of leading keyword options and the remaining body."
@@ -267,6 +272,8 @@ nested blocks."
         (multiple-value-bind (parts sections) (parse-body path (rest item))
           (when sections
             (source-fail path "list item ~S cannot hold a section" item))
+          (when (some #'blockquote-p parts)
+            (source-fail path "list item ~S cannot hold a blockquote" item))
           (let ((inline (remove-if #'block-part-p parts))
                 (blocks (remove-if-not #'block-part-p parts)))
             (unless inline
@@ -308,7 +315,21 @@ Markdown would join without a blank line between them" item (table-p previous)))
         ((operator-name-p item "SHELL-BLOCK") (parse-shell-block path item))
         ((operator-name-p item "TABLE") (parse-table path item))
         ((operator-name-p item "GLOSSARY") (parse-glossary path item))
+        ((operator-name-p item "BLOCKQUOTE") (parse-blockquote path item))
         (t nil)))
+
+(defun parse-blockquote (path form)
+  "A block quote holds text and blocks, but no section, which would end the quote, and no other
+block quote."
+  (with-source-form (form)
+    (multiple-value-bind (parts sections) (parse-body path (rest form))
+      (when sections
+        (source-fail path "blockquote ~S cannot hold a section" form))
+      (unless parts
+        (source-fail path "blockquote needs text or a block"))
+      (when (some #'blockquote-p parts)
+        (source-fail path "blockquote ~S cannot hold another blockquote" form))
+      (make-blockquote parts))))
 
 (defun same-kind-lists-p (a b)
   (and (list-kind a) (eq (list-kind a) (list-kind b))))

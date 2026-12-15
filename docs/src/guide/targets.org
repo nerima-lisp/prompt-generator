@@ -11,6 +11,8 @@ A target is one agent the generator writes files for. The project lists them in 
 
 A project without =:targets= has one Claude Code target that writes at the output root.
 
+Targets do not write pages. Each page is written once at its id under the output root, whatever the project's =:targets= are; see [[file:pages.org][Pages]].
+
 * Formats
 | Format         | Instruction file | Writes                                             | Reads it                                            |
 |----------------+------------------+----------------------------------------------------+-----------------------------------------------------|

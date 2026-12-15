@@ -65,6 +65,7 @@ files that coding agents load."
    (:file "prose-test")
    (:file "label-set-test")
    (:file "tree-test")
+   (:file "page-test")
    (:file "cli-test")
    (:file "mutants-test"))
   :perform (test-op (operation system)

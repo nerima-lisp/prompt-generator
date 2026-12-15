@@ -121,7 +121,7 @@
 
   (it-each (("(constraint \"c\" :kinds (:skill) :verdict :require :subject (:preamble))" "needs one string that gives its reason")
             ("(constraint \"c\" :kinds (:skill) :verdict :ask :subject (:preamble) \"Why.\")" "needs :verdict :require or :forbid")
-            ("(constraint \"c\" :kinds (:page) :verdict :require :subject (:preamble) \"Why.\")" "needs :kinds")
+            ("(constraint \"c\" :kinds (:pamphlet) :verdict :require :subject (:preamble) \"Why.\")" "needs :kinds")
             ("(constraint \"c\" :kinds (:skill) :verdict :require :subject (:heading \"A\") \"Why.\")" "needs :subject")
             ("(constraint \"c\" :kinds (:skill) :verdict :require :subject (:section-order \"A\") \"Why.\")" "needs :subject")
             ("(constraint \"c\" :kinds (:skill) :ids (\"a/b\") :verdict :require :subject (:preamble) \"Why.\")" ":ids needs"))

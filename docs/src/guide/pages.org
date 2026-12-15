@@ -1,0 +1,42 @@
+#+TITLE: Pages
+A page is a Markdown document that no agent loads, such as a design document or a decision record. It is checked like the prompts: a =ref= must name a section that exists, a =fact= states a value the project defines once, and =:max-bytes= and =:max-lines= bound its size.
+
+* Writing a page
+The id is the page's output path without =.md=, and the source sits at the same path under the source root with =.lisp= in place of =.md=. Create =src/docs/decisions/0026-aisle.lisp=:
+
+#+begin_src lisp
+(page "docs/decisions/0026-aisle" :title "0026 Aisle width"
+  (ul "Status: approved" "Date: 2026-12-15")
+  (section "Decision"
+    "An aisle narrower than " (fact "aisle-ng") " is NG. See "
+    (ref :page "docs/discovery/core-value" "1.3 Results") " in "
+    (link (:page "docs/discovery/core-value") "the core value") "."))
+#+end_src
+
+With =aisle-ng= defined as ="400mm"= under =:facts=, =generate src .= writes =docs/decisions/0026-aisle.md=:
+
+#+begin_src markdown
+# 0026 Aisle width
+
+- Status: approved
+- Date: 2026-12-15
+
+## Decision
+
+An aisle narrower than 400mm is NG. See "1.3 Results" in [the core value](../discovery/core-value.md).
+#+end_src
+
+A page takes =:title=, which becomes its level-one heading, and =:max-bytes= and =:max-lines=, which have no default. It has no frontmatter and no =:targets=. Its body uses the forms in [[file:source-format.org][Source format]], including =(blockquote ...)= for a quote.
+
+* Referring and linking
+=(ref :page "<id>" "Section title")= names a section of a page, and a page can =ref= a section of any other document, as any document can. The section must exist exactly once in the target.
+
+=(link (:page "<id>") text ...)= writes the target's path relative to the linking page. A page links only to pages and URLs, and only a page links to a page: a page sits at the output root, while a skill or an agent sits in each target's directory and moves when an agent installs it.
+
+* What a page cannot hold
+Claude Code reads no page, so the substitutions it performs, =(argument)=, =(variable ...)=, =(shell ...)=, =(import ...)=, and =(shell-block ...)=, are errors in a page. Text such as =$1= or =@name=, which Claude Code would replace in its own files, is left alone.
+
+* Files
+Targets do not write pages. Each page is written once at its id under the output root, whatever the project's =:targets= are. A page cannot use a path that a target can write, such as =agents/x=, =skills/s/SKILL=, or =CLAUDE=, compared ignoring case, even while the project has no document of that kind.
+
+=generate= does not delete the file of a page whose source is gone, and =check= does not report it, so Markdown written by hand beside the pages stays. After renaming or removing a page's source, delete its old file by hand.

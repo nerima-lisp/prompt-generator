@@ -153,7 +153,7 @@ b\" is not one line"))))
             ("(link \"https://e.com/a b\" \"x\")" "needs an http(s) URL")
             ("(link \"https://e.com/(\" \"x\")" "needs an http(s) URL")
             ("(link \"https://e.com/a\\\\\" \"x\")" "needs an http(s) URL")
-            ("(link (:page \"x\") \"x\")" "needs an http(s) URL")
+            ("(link (:pamphlet \"x\") \"x\")" "needs an http(s) URL")
             ("(link \"https://e.com\")" "needs text")
             ("(link \"https://e.com\" (link \"https://e.com\" \"x\"))" "needs text"))
       "rejects ~A"

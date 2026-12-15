@@ -236,7 +236,7 @@ with TLC.\")"
     (expect (phrase-problems project) :to-satisfy (mentions fragment)))
 
   (it-each (("(project :require ((:skill \"s\")))" ":require needs")
-            ("(project :require ((:page \"s\" \"x\")))" ":require needs")
+            ("(project :require ((:pamphlet \"s\" \"x\")))" ":require needs")
             ("(project :forbid \"x\")" ":forbid needs")
             ("(project :forbid (\"\"))" ":forbid needs")
             ("(project :forbid (\"  \"))" ":forbid needs")
@@ -286,7 +286,7 @@ with TLC.\")"
             ("(project :forbid ((\"x\" :reason \" \")))" "needs :reason")
             ("(project :forbid ((\" \" :reason \"r\")))" "needs a phrase")
             ("(project :forbid ((\"x\" :reason \"r\" :except ((:skill \"s\")))))" ":except needs")
-            ("(project :forbid ((\"x\" :reason \"r\" :except ((:page \"s\" \"r\")))))" ":except needs")
+            ("(project :forbid ((\"x\" :reason \"r\" :except ((:pamphlet \"s\" \"r\")))))" ":except needs")
             ("(project :forbid ((\"x\" :reason \"r\" :except ((:skill \"s\" \"\")))))" ":except needs")
             ("(project :forbid ((\"x\" :reason \"r\" :except ((:skill \"s\" \"a\") (:skill \"s\" \"b\")))))" "excepts a document twice")
             ("(project :forbid ((\"x\" :reason \"r\" :other 1)))" "unknown option"))

@@ -7,6 +7,7 @@
 - [[file:src/getting-started.org][Getting started]]
 - Guide
   - [[file:src/guide/source-format.org][Source format]]
+  - [[file:src/guide/pages.org][Pages]]
   - [[file:src/guide/targets.org][Targets]]
   - [[file:src/guide/claude-code.org][Claude Code files]]
   - [[file:src/guide/facts.org][Facts]]
