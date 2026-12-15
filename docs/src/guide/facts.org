@@ -43,7 +43,18 @@ A value written out in prose stops following the fact: after the fact changes, t
   :guarded-facts ("pro-price"))
 #+end_src
 
-With =:all= in place of the list, every fact is guarded. A page whose source says ="Pro costs $19."= then makes =check= report =writes "$19", the value of fact "pro-price"; write (fact "pro-price") so the two cannot drift apart=. The check reads the strings a source writes, its section titles, and string option values such as =:title= and =:description=. Text inside code spans and code blocks, the text that =(fact ...)= renders, and the field list of a [[file:templates.org][template]] use are not read. Each item of a list fact is checked. A value that starts with an ASCII letter or digit matches only where no ASCII letter or digit comes before it, a value that ends in a digit matches only where no further digit follows, and a value that ends in an ASCII letter matches only where no ASCII letter or digit follows, so ="400"= matches =400mm= but not =4000=, =1.400=, or =v400=. Guard a fact whose value is specific enough to mean the fact wherever it appears; a short value such as ="20"= would also match unrelated numbers.
+With =:all= in place of the list, every fact is guarded. A page whose source says ="Pro costs $19."= then makes =check= report =writes "$19", the value of fact "pro-price"; write (fact "pro-price") so the two cannot drift apart=. The check reads the strings a source writes, its section titles, and string option values such as =:title= and =:description=. Text inside code spans and code blocks, the text that =(fact ...)= renders, and the field values of a [[file:templates.org][template]] use are not read, except =:inline= values, which are prose (see [[file:templates.org::*Fields][Fields]]). Each item of a list fact is checked. A value that starts with an ASCII letter or digit matches only where no ASCII letter or digit comes before it, a value that ends in a digit matches only where no further digit follows, and a value that ends in an ASCII letter matches only where no ASCII letter or digit follows, so ="400"= matches =400mm= but not =4000=, =1.400=, or =v400=. Guard a fact whose value is specific enough to mean the fact wherever it appears; a short value such as ="20"= would also match unrelated numbers.
+
+A copy can be intended, as in a verbatim quotation of a source. An entry of =:guarded-facts= may then name the documents that may write the value, each as =(<kind> "<id>" "<reason>")= with a kind keyword such as =:page= or =:skill=:
+
+#+begin_src lisp
+(project
+  :facts (("outlet-limit" "1500W"))
+  :guarded-facts (("outlet-limit"
+                   :except ((:page "docs/research-basis" "Quotes the source verbatim.")))))
+#+end_src
+
+A copy in =docs/research-basis= is not reported; a copy in any other document is. An exception that names a missing document, or a document that no longer writes the value, is reported, as in =guarded fact "outlet-limit" excepts page "docs/research-basis", which no longer writes "1500W"=. Plain fact names and =:except= entries can be mixed in one list; =:all= takes no exceptions.
 
 * Fact relations
 =:fact-relations= states how numeric facts compare, so =check= reports a change to one of them that breaks the relation:

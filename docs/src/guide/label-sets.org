@@ -21,11 +21,11 @@ Each entry is the set's name, its labels, and two optional lists:
 Names, labels, definitions, aliases, and reasons are one-line strings. Labels are distinct within a set, ignoring case.
 
 * Forms
-| Form                           | Renders                                                                                                          |
-|--------------------------------+------------------------------------------------------------------------------------------------------------------|
-| =(label "findings" "Refuted")= | =Refuted=, as written. The text must be one of the set's labels, ignoring case, so a label can start a sentence. |
-| =(labels "verdicts")=          | =refuted, survived, or inconclusive=: the labels in declaration order, as =a=, =a or b=, or =a, b, or c=.        |
-| =(glossary "findings")=        | A block: an unordered list with one =label: definition= item per label.                                          |
+| Form                           | Renders                                                                                                                                                                                                                                 |
+|--------------------------------+-----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| =(label "findings" "Refuted")= | =Refuted=, as written. The text must be one of the set's labels, ignoring case, so a label can start a sentence.                                                                                                                        |
+| =(labels "verdicts")=          | =refuted, survived, or inconclusive=: the labels in declaration order, as =a=, =a or b=, or =a, b, or c=. With the project option =:label-list-separator "、"=, the labels are joined by that text without a conjunction, as =a、b、c=. |
+| =(glossary "findings")=        | A block: an unordered list with one =label: definition= item per label.                                                                                                                                                                 |
 
 =label= and =labels= are inline parts. =glossary= is a block, and Markdown would join it with an unordered list directly before or after it, so put text between the two.
 
