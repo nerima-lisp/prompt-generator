@@ -69,7 +69,8 @@ section and may hold a rule on its own action."
     (let ((rows (mutant-rows)))
       (expect (mapcar #'first (remove-if-not #'second rows))
               :to-equal '("renamed-section" "plain-mention" "wrong-ref-name" "plain-reference-path"
-                          "contradicting-rule" "repeated-sentence" "shared-phrase" "forbidden-phrase"
+                          "contradicting-rule" "repeated-sentence" "repeated-chars-sentence"
+                          "plain-source-link" "shared-phrase" "forbidden-phrase"
                           "avoided-alias" "unmarked-shared-label" "long-sentence" "copied-fact"))
       (loop for (name targeted enabled count survivors) in rows
             when (and targeted enabled)
@@ -126,6 +127,8 @@ wrong-ref-name 1 1 0~@
 plain-reference-path - - -~@
 contradicting-rule 2 2 0~@
 repeated-sentence - - -~@
+repeated-chars-sentence - - -~@
+plain-source-link - - -~@
 shared-phrase - - -~@
 forbidden-phrase - - -~@
 avoided-alias - - -~@

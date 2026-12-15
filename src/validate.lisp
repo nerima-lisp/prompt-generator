@@ -118,7 +118,9 @@
                    append (typecase part
                             (rule (inline (rule-body part)))
                             (link (append (list (cons "[" part))
-                                          (inline (link-parts part))
+                                          (if (link-parts part)
+                                              (inline (link-parts part))
+                                              (list (cons (link-text part) part)))
                                           (list (cons (format nil "](~A)" (link-href part)) part))))
                             (t (list (cons (render-parts (list part)) part))))))
            (render-part (part)
@@ -215,6 +217,74 @@
       (remove-duplicates
        (loop for block in blocks for map in maps append (sentences block map))
        :test #'string=))))
+
+(defparameter *full-stops* "。！？"
+  "Characters that end a sentence in text written without spaces.")
+
+(defparameter *closing-marks* "」』）】"
+  "Closing brackets and quotes that stay with the sentence a full stop ends.")
+
+(defun full-stop-pieces (block)
+  "BLOCK split after each full stop and the closing marks that follow it, as (start . end) pairs."
+  (let ((pieces '()) (start 0) (length (length block)))
+    (loop with index = 0
+          while (< index length)
+          do (if (find (char block index) *full-stops*)
+                 (let ((end (1+ index)))
+                   (loop while (and (< end length) (find (char block end) *closing-marks*))
+                         do (incf end))
+                   (push (cons start end) pieces)
+                   (setf start end index end))
+                 (incf index)))
+    (when (< start length) (push (cons start length) pieces))
+    (nreverse pieces)))
+
+(defun char-sentences (block &optional origins)
+  "The sentences of BLOCK split at full stops as well as where SENTENCES splits, normalized."
+  (loop for (start . end) in (full-stop-pieces block)
+        append (loop for (sentence . position)
+                       in (cl-text-similarity-kit:sentences-with-positions (subseq block start end))
+                     do (when origins
+                          (remember-source-line sentence
+                                                (source-line (aref origins (+ start position)))))
+                     collect sentence)))
+
+(defun document-char-sentences (document)
+  "The distinct sentences of DOCUMENT's paragraphs, list items, and headings, split at full stops
+too, normalized."
+  (multiple-value-bind (text origins)
+      (let ((*quote-markers* nil))
+        (if (source-line document)
+            (document-provenance document)
+            (values (render-document document :frontmatter nil) nil)))
+    (multiple-value-bind (blocks maps) (prose-blocks text origins)
+      (remove-duplicates
+       (loop for block in blocks for map in maps append (char-sentences block map))
+       :test #'string=))))
+
+(defun char-count (sentence)
+  "The number of characters in SENTENCE that are not whitespace."
+  (count-if-not (lambda (char) (member char '(#\Space #\Tab #\Newline #\Return))) sentence))
+
+(defun repeated-char-sentence-errors (documents project)
+  "With :unique-sentence-chars, every sentence of at least that many characters that two documents
+both contain."
+  (let ((limit (and project (project-unique-sentence-chars project)))
+        (owners (make-hash-table :test #'equal))
+        (errors '()))
+    (when limit
+      (dolist (document documents)
+        (dolist (sentence (document-char-sentences document))
+          (when (>= (char-count sentence) limit)
+            (let ((first (gethash sentence owners)))
+              (if first
+                  (push (format nil "~@[~A: ~]~A shares a sentence with ~A: ~S; keep it in one ~
+document and refer to it from the other"
+                                (source-location (document-source-path document) sentence)
+                                (document-label document) (document-label first) sentence)
+                        errors)
+                  (setf (gethash sentence owners) document)))))))
+    (nreverse errors)))
 
 (defun word-count (sentence)
   "The number of words in the normalized SENTENCE."
@@ -317,6 +387,7 @@ other lines continue one, which a numbered item interrupts only when it is numbe
      (located-messages (loop for cell in (append (table-columns block) (reduce #'append (table-rows block))) for text = (render-parts cell) unless (notany #'line-break-or-control-p text) collect (format nil "~A: table cell ~S is not one line" place text)) block))
     (blockquote
      (located-messages (body-errors (blockquote-parts block) (format nil "~A, block quote" place)) block))
+    (index (block-part-errors (index-table block) place))
     (glossary '())))
 
 (defun body-errors (parts place)
@@ -357,9 +428,109 @@ output root, and the other kinds, which each target writes under its own directo
                             ((and page-p (not (eq kind :page)))
                              (format nil "a page links only to pages and URLs, not to ~(~A~) ~S" kind id))
                             ((and (not page-p) (eq kind :page))
-                             (format nil "links to page ~S, but only a page links to a page" id)))
+                             (format nil "links to page ~S, but only a page links to a page" id))
+                            (t (link-target-error part (find-document documents kind id))))
         when message
           collect (remember-source-line message (source-line part))))
+
+(defun link-target-error (link target)
+  "Why LINK, to the document TARGET, cannot render: a missing or unusable section or title."
+  (let ((section (link-section link)) (label (document-label target)))
+    (cond (section
+           (let ((count (length (sections-titled-in target section))))
+             (cond ((zerop count) (format nil "link to missing section ~S in ~A" section label))
+                   ((> count 1) (format nil "link to section ~S is ambiguous: ~D sections in ~A"
+                                        section count label))
+                   ((section-link-problem section)
+                    (format nil "cannot link to section ~S of ~A: ~A" section label
+                            (section-link-problem section))))))
+          ((link-parts link) nil)
+          ((null (document-option target :title))
+           (format nil "link to ~A has no text, and the page has no :title" label))
+          ((find-if (lambda (char) (find char "[]")) (document-option target :title))
+           (format nil "cannot use the title of ~A as link text: it contains [ or ]" label)))))
+
+(defun record-link-error (record)
+  "Why a link to RECORD's heading cannot be written, or NIL."
+  (let ((section (record-section record)))
+    (when (and section (section-link-problem (section-title section)))
+      (format nil "cannot link to ~A ~S: its heading ~A" (template-name (record-template record))
+              (record-id record)
+              (subseq (section-link-problem (section-title section)) 10)))))
+
+(defun use-errors (document documents)
+  "Uses of missing records, uses outside pages, and links to headings that cannot be addressed."
+  (let ((records (all-records documents)) (page-p (eq (document-kind document) :page)))
+    (loop for part in (document-parts document)
+          when (use-ref-p part)
+            append (let ((record (find-record records (use-ref-template part) (use-ref-id part))))
+                     (located-messages
+                      (cond ((not page-p)
+                             (list (format nil "use of ~A ~S stands in ~A; use is for pages"
+                                           (use-ref-template part) (use-ref-id part)
+                                           (document-label document))))
+                            ((and (null record) (not (use-ref-field part)))
+                             (list (format nil "use names missing ~A ~S" (use-ref-template part)
+                                           (use-ref-id part))))
+                            ((and record (record-link-error record))
+                             (list (record-link-error record))))
+                      part)))))
+
+(defun index-title-error (index record)
+  "Why RECORD's title cannot be the link text of INDEX's first column, or NIL."
+  (let ((title (record-title record)))
+    (when (and (eq (first (first (index-columns index))) :title) title (find-if (lambda (char) (find char "[]")) title))
+      (format nil "cannot use the title of ~A ~S as link text: it contains [ or ]"
+              (template-name (record-template record)) (record-id record)))))
+
+(defun index-errors (document documents)
+  "Indexes outside pages, of missing templates, or that select no use."
+  (let ((records (all-records documents)))
+    (loop for part in (document-parts document)
+          when (index-p part)
+            append (let* ((name (index-template-name part))
+                          (selected (index-records part records)))
+                     (located-messages
+                      (cond ((not (eq (document-kind document) :page))
+                             (list (format nil "(index ~S) stands in ~A; an index is for pages" name
+                                           (document-label document))))
+                            ((not (template-p (index-template part)))
+                             (list (format nil "(index ~S) names missing template ~S" name name)))
+                            ((null selected)
+                             (list (format nil "(index ~S) selects no use; check :where" name)))
+                            (t (remove nil (mapcar (lambda (record)
+                                                     (or (record-link-error record)
+                                                         (index-title-error part record)))
+                                                   selected))))
+                      part)))))
+
+(defun section-use-errors (document)
+  "Section uses outside pages."
+  (unless (eq (document-kind document) :page)
+    (let ((errors '()))
+      (walk-sections (lambda (section)
+                       (when (section-template section)
+                         (push (remember-source-line
+                                (format nil "section template ~S is used in ~A; section templates are ~
+for pages" (template-name (section-template section)) (document-label document))
+                                (source-line section))
+                               errors)))
+                     (document-sections document))
+      (nreverse errors))))
+
+(defun plain-source-link-errors (document)
+  "Plain links to the URL of a declared principle, which (principle ...) would cite."
+  (flet ((trimmed (url) (if (uiop:string-suffix-p url "/") (subseq url 0 (1- (length url))) url)))
+    (loop for part in (document-parts document)
+          for url = (and (link-p part) (stringp (link-target part)) (link-target part))
+          for principle = (and url (find (trimmed url) *principles*
+                                         :key (lambda (entry) (trimmed (second entry)))
+                                         :test #'string=))
+          when principle
+            collect (remember-source-line
+                     (format nil "links to ~S, the source of principle ~S; write (principle ~S)"
+                             url (first principle) (first principle))
+                     (source-line part)))))
 
 (defun shell-position-errors (document)
   "Shell substitutions that follow other text without a space, which Claude Code leaves as text."
@@ -403,6 +574,10 @@ it" shell) (source-line part)))))
    (append (ref-name-errors document documents) (reference-and-instruction-errors document documents targets))
    (plain-mention-errors document titles)
    (link-errors document documents)
+   (use-errors document documents)
+   (index-errors document documents)
+   (section-use-errors document)
+   (plain-source-link-errors document)
    (located-messages (claude-reference-errors document documents) document)
    (located-messages (substitution-errors document
                         (some (lambda (target)
@@ -493,7 +668,7 @@ contains it; remove the exception" (source-location prefix phrase) (forbidden-ph
 (defun validate (documents &optional project)
   "Every problem in DOCUMENTS and PROJECT as a list of messages, each prefixed with the source
 path it concerns. An empty list means the sources can be generated."
-  (with-project-values (project)
+  (with-project-values (project documents)
     (let ((titles (section-title-index documents))
           (sentence-cache
             (when (and project (or (project-unique-sentence-words project)
@@ -510,6 +685,7 @@ path it concerns. An empty list means the sources can be generated."
        (unused-fact-errors documents project)
        (unused-principle-errors documents project)
        (repeated-sentence-errors documents project sentence-cache)
+       (repeated-char-sentence-errors documents project)
        (long-sentence-errors documents project sentence-cache)
        (similar-sentence-errors documents project sentence-cache)
        (shared-phrase-errors documents project)
@@ -521,4 +697,5 @@ path it concerns. An empty list means the sources can be generated."
        (label-set-errors documents project)
        (template-errors documents)
        (guarded-fact-errors documents project)
+       (guarded-exception-errors documents project)
        (fact-relation-errors project)))))

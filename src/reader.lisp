@@ -128,7 +128,20 @@ dimension once" id))
         ((operator-name-p item "VARIABLE") (parse-variable path item))
         ((operator-name-p item "SHELL") (parse-shell path item))
         ((operator-name-p item "IMPORT") (parse-import path item))
+        ((operator-name-p item "USE") (parse-use path item))
         (t nil)))
+
+(defvar *field-use-marker* (make-symbol "FIELD")
+  "Ends the (use ...) forms that a :refs field value expands into; no source can write it.")
+
+(defun parse-use (path form)
+  (with-source-form (form)
+    (destructuring-bind (&optional template id &rest extra) (rest form)
+      (let ((field (equal extra (list *field-use-marker*))))
+        (unless (and (stringp template) (id-segment-p template) (stringp id) (id-segment-p id)
+                     (or (null extra) field))
+          (source-fail path "malformed use ~S; expected (use \"<template>\" \"<id>\")" form))
+        (make-use-ref template id field)))))
 
 (defun parse-label-use (path form)
   (with-source-form (form)
@@ -207,20 +220,30 @@ parentheses, which would end the Markdown link early."
        (= (count #\( string) (count #\) string))))
 
 (defun parse-link (path form)
+  "A link to a URL, to (<kind> \"<id>\"), or to (:page \"<id>\" \"<section title>\"). A link to a page
+may leave out its text."
   (with-source-form (form)
-    (let ((target (second form)))
-      (let ((target (cond ((url-p target) target)
-                          ((and (consp target) (assoc (first target) *kinds*)
-                                (stringp (second target)) (null (cddr target))
-                                (valid-id-p (first target) (second target)))
-                           (cons (first target) (second target)))
-                          (t (source-fail path "link ~S needs an http(s) URL or (<kind> \"<id>\") ~
-as its target" target))))
-            (parts (parse-inline-parts path (cddr form) "link text")))
-        (when (or (null parts) (some (lambda (part) (or (rule-p part) (link-p part) (substitution-p part)))
-                                     parts))
-          (source-fail path "link ~S needs text without rules, links, or substitutions inside" form))
-        (make-link target parts)))))
+    (let* ((target (second form))
+           (section (and (consp target) (eq (first target) :page) (third target)))
+           (page-p (and (consp target) (eq (first target) :page)))
+           (target (cond ((url-p target) target)
+                         ((and (consp target) (assoc (first target) *kinds*)
+                               (stringp (second target))
+                               (or (null (cddr target))
+                                   (and page-p (one-line-text-p section) (null (cdddr target))))
+                               (valid-id-p (first target) (second target)))
+                          (cons (first target) (second target)))
+                         (t (source-fail path "link ~S needs an http(s) URL, (<kind> \"<id>\"), or ~
+(:page \"<id>\" \"<section title>\") as its target" target))))
+           (parts (parse-inline-parts path (cddr form) "link text")))
+      (when (or (and (null parts) (not page-p))
+                (some (lambda (part) (or (rule-p part) (link-p part) (substitution-p part)))
+                      parts))
+        (source-fail path "link ~S needs text without rules, links, or substitutions inside" form))
+      (when (some #'use-ref-p parts)
+        (source-fail path "link ~S holds a use, which is a link itself; Markdown does not nest links"
+                     form))
+      (make-link target parts section))))
 
 (defun parse-cell (path item)
   (with-source-form (item)
@@ -287,9 +310,9 @@ nested blocks."
                                 (or (eq previous :text) (list-kind previous)))
                        (source-fail path "list item ~S has an ol that does not start at 1 after text or a ~
 list; Markdown reads it as text of the line above" item))
-                     (when (and (table-p block) (or (table-p previous) (list-kind previous)))
+                     (when (and (tabular-p block) (or (tabular-p previous) (list-kind previous)))
                        (source-fail path "list item ~S has a table directly after a ~:[list~;table~], which ~
-Markdown would join without a blank line between them" item (table-p previous))))
+Markdown would join without a blank line between them" item (tabular-p previous))))
             (make-list-item inline blocks)))
         (make-list-item (list (or (parse-inline path item)
                                   (source-fail path "list item ~S must be text, an inline form, or ~
@@ -316,7 +339,58 @@ Markdown would join without a blank line between them" item (table-p previous)))
         ((operator-name-p item "TABLE") (parse-table path item))
         ((operator-name-p item "GLOSSARY") (parse-glossary path item))
         ((operator-name-p item "BLOCKQUOTE") (parse-blockquote path item))
+        ((operator-name-p item "INDEX") (parse-index path item))
         (t nil)))
+
+(defvar *templates* '()
+  "The project's templates while its sources are parsed.")
+
+(defun find-template (name)
+  (find name *templates* :key #'template-name :test #'string-equal))
+
+(defun parse-index (path form)
+  "(index \"<template>\" :columns ((<key> \"<header>\") ...) :where ((<field> \"<value>\") ...))"
+  (with-source-form (form)
+    (let ((name (second form)))
+      (unless (and (stringp name) (id-segment-p name))
+        (source-fail path "index needs a template name, got ~S" name))
+      (multiple-value-bind (options extra) (split-options path (cddr form) '(:columns :where))
+        (destructuring-bind (&key columns where) options
+          (unless (and (null extra) (consp columns)
+                       (every (lambda (column)
+                                (and (consp column) (keywordp (first column))
+                                     (consp (rest column)) (one-line-text-p (second column))
+                                     (null (cddr column))))
+                              columns)
+                       (member (first (first columns)) '(:id :title)))
+            (source-fail path "(index ~S) needs :columns, a list of (<key> \"<header>\") entries whose ~
+first key is :id or :title" name))
+          (unless (and (listp where)
+                       (every (lambda (condition)
+                                (and (consp condition) (keywordp (first condition))
+                                     (consp (rest condition)) (stringp (second condition))
+                                     (null (cddr condition))))
+                              where))
+            (source-fail path "(index ~S) needs :where as a list of (<field> \"<value>\") entries" name))
+          (let ((template (find-template name)))
+            (when template
+              (dolist (column columns)
+                (unless (or (member (first column) '(:id :title))
+                            (find (first column) (template-fields template) :key #'field-key))
+                  (with-source-error-form (column)
+                    (source-fail path "(index ~S) has column ~S, which is not :id, :title, or a field of ~
+the template" name (first column)))))
+              (loop for (key value) in where
+                    for field = (find key (template-fields template) :key #'field-key)
+                    do (with-source-error-form (value)
+                         (unless (and field (member (field-value-type field) '(:text :list)))
+                           (source-fail path "(index ~S) :where names ~S, which is not a :text or :list ~
+field of the template" name key))
+                         (when (and (field-one-of field)
+                                    (not (member value (field-one-of field) :test #'string=)))
+                           (source-fail path "(index ~S) :where ~S has ~S; expected one of ~{~S~^, ~}"
+                                        name key value (field-one-of field))))))
+            (make-index (or template name) columns where)))))))
 
 (defun parse-blockquote (path form)
   "A block quote holds text and blocks, but no section, which would end the quote, and no other
@@ -334,6 +408,12 @@ block quote."
 (defun same-kind-lists-p (a b)
   (and (list-kind a) (eq (list-kind a) (list-kind b))))
 
+(defun section-template-of (item)
+  "The section template that ITEM uses, or NIL."
+  (and (consp item) (symbolp (car item))
+       (let ((template (find-template (symbol-name (car item)))))
+         (and template (eq (template-kind template) :section) template))))
+
 (defun parse-body (path items)
   "Split ITEMS into parts followed by sections. Text after a section would belong to that
 section in Markdown, so it is rejected instead of being moved."
@@ -342,6 +422,8 @@ section in Markdown, so it is rejected instead of being moved."
       (with-source-error-form (item)
         (cond ((operator-name-p item "SECTION")
                (push (parse-section path item) sections))
+              ((section-template-of item)
+               (push (expand-section-use path item (section-template-of item)) sections))
               (t
                (let ((part (or (parse-block path item)
                                (parse-inline path item)
@@ -443,16 +525,44 @@ list of entries, or a list of those values" key))
     (let ((*package* (find-package '#:prompt-generator.source)))
       (prin1-to-string form))))
 
+(defun exception-entries-p (except)
+  "True when EXCEPT is a list of (<kind> \"<id>\" \"<reason>\") entries, each document once."
+  (and (listp except)
+       (every (lambda (exception)
+                (and (consp exception) (= (length exception) 3)
+                     (assoc (first exception) *kinds*)
+                     (stringp (second exception))
+                     (valid-id-p (first exception) (second exception))
+                     (reason-p (third exception))))
+              except)
+       (let ((documents (mapcar (lambda (exception) (subseq exception 0 2)) except)))
+         (= (length documents) (length (remove-duplicates documents :test #'equal))))))
+
 (defun parse-guarded-facts (path guarded facts)
-  (cond ((member guarded '(nil :all)) guarded)
-        ((not (and (listp guarded) (every #'stringp guarded)))
+  "The guarded fact names, :ALL, or NIL, and a list of (name exception ...) entries for the
+entries written (\"name\" :except ((<kind> \"<id>\" \"<reason>\") ...))."
+  (cond ((member guarded '(nil :all)) (values guarded '()))
+        ((not (and (listp guarded)
+                   (every (lambda (entry) (or (stringp entry) (and (consp entry) (stringp (first entry)))))
+                          guarded)))
          (source-fail path ":guarded-facts needs :all or a list of fact names"))
-        (t (dolist (name guarded guarded)
-             (with-source-error-form (name)
-               (unless (assoc name facts :test #'string=)
-                 (source-fail path ":guarded-facts names fact ~S, which :facts does not define" name))
-               (when (> (count name guarded :test #'string=) 1)
-                 (source-fail path ":guarded-facts names fact ~S twice" name)))))))
+        (t (let ((names (mapcar (lambda (entry) (if (consp entry) (first entry) entry)) guarded))
+                 (exceptions '()))
+             (dolist (entry guarded)
+               (with-source-error-form (entry)
+                 (let ((name (if (consp entry) (first entry) entry)))
+                   (unless (assoc name facts :test #'string=)
+                     (source-fail path ":guarded-facts names fact ~S, which :facts does not define" name))
+                   (when (> (count name names :test #'string=) 1)
+                     (source-fail path ":guarded-facts names fact ~S twice" name))
+                   (when (consp entry)
+                     (multiple-value-bind (options extra) (split-options path (rest entry) '(:except))
+                       (let ((except (getf options :except)))
+                         (unless (and (null extra) except (exception-entries-p except))
+                           (source-fail path ":guarded-facts entry ~S: :except needs a list of (<kind> ~
+\"<id>\" \"<reason>\") entries, each document once, whose reason is one line and not blank" name))
+                         (push (cons name except) exceptions)))))))
+             (values names (nreverse exceptions))))))
 
 (defun parse-fact-relations (path relations)
   (unless (listp relations)
@@ -627,14 +737,15 @@ applies only to the other formats" name))
                                           :require :forbid :constraints :exhaustive-kinds :targets
                                           :principles :unique-sentence-words :max-sentence-words
                                           :similar-sentence-percent :shared-phrase-words :label-sets
-                                          :guarded-facts :fact-relations))
+                                          :guarded-facts :fact-relations :unique-sentence-chars
+                                          :label-list-separator))
       (when body
         (source-fail path "project takes only options, got ~S" body))
       (destructuring-bind (&key description-budget facts actions exhaustive dimensions
                              ((:require required)) ((:forbid forbidden)) constraints exhaustive-kinds
                              targets principles unique-sentence-words max-sentence-words
                              similar-sentence-percent shared-phrase-words label-sets guarded-facts
-                             fact-relations)
+                             fact-relations unique-sentence-chars label-list-separator)
           options
         (with-source-error-form (description-budget)
           (unless (typep description-budget '(or null (integer 0)))
@@ -642,6 +753,12 @@ applies only to the other formats" name))
         (with-source-error-form (unique-sentence-words)
           (unless (typep unique-sentence-words '(or null (integer 1)))
             (source-fail path ":unique-sentence-words needs a positive integer")))
+        (with-source-error-form (unique-sentence-chars)
+          (unless (typep unique-sentence-chars '(or null (integer 1)))
+            (source-fail path ":unique-sentence-chars needs a positive integer")))
+        (with-source-error-form (label-list-separator)
+          (unless (or (null label-list-separator) (one-line-text-p label-list-separator))
+            (source-fail path ":label-list-separator needs a non-empty one-line string")))
         (with-source-error-form (max-sentence-words)
           (unless (typep max-sentence-words '(or null (integer 1)))
             (source-fail path ":max-sentence-words needs a positive integer")))
@@ -694,7 +811,10 @@ the shortest sentence it compares")))
           (when (/= (length names) (length (remove-duplicates names :test #'equalp)))
             (source-fail path ":targets names a target twice; names are compared ignoring case, as ~
 macOS and Windows file systems do")))
+        (let ((guarded-exceptions '()))
         (make-project :description-budget description-budget
+                      :unique-sentence-chars unique-sentence-chars
+                      :label-list-separator label-list-separator
                       :facts (with-source-error-form (facts) (parse-facts path facts))
                       :principles (with-source-error-form (principles) (parse-principles path principles))
                       :unique-sentence-words unique-sentence-words
@@ -714,11 +834,15 @@ macOS and Windows file systems do")))
                       :exhaustive-kinds exhaustive-kinds
                       :targets (with-source-error-form (targets)
                                  (mapcar (lambda (form) (parse-target path form)) targets))
-                      :guarded-facts (with-source-error-form (guarded-facts)
-                                       (parse-guarded-facts path guarded-facts facts))
+                      :guarded-facts (multiple-value-bind (names exceptions)
+                                         (with-source-error-form (guarded-facts)
+                                           (parse-guarded-facts path guarded-facts facts))
+                                       (setf guarded-exceptions exceptions)
+                                       names)
+                      :guarded-exceptions guarded-exceptions
                       :fact-relations (with-source-error-form (fact-relations)
                                         (parse-fact-relations path fact-relations))
-                      :source-path path)))))
+                      :source-path path))))))
 
 (defun parse-form (form &optional path)
   "Turn one source FORM into a DOCUMENT or a PROJECT, signaling SOURCE-ERROR on a malformed form."

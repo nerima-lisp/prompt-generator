@@ -23,6 +23,7 @@ files that coding agents load."
    (:file "formats")
    (:file "reader")
    (:file "templates")
+   (:file "anchors")
    (:file "render")
    (:file "rules")
    (:file "constraints")
@@ -70,7 +71,8 @@ files that coding agents load."
    (:file "page-test")
    (:file "cli-test")
    (:file "mutants-test")
-   (:file "template-test"))
+   (:file "template-test")
+   (:file "grammar-test"))
   :perform (test-op (operation system)
              (declare (ignore operation system))
              (unless (uiop:symbol-call "CL-WEAVE" "RUN-ALL"

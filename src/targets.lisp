@@ -206,7 +206,7 @@ limit it with :targets to claude-code targets"
 
 (defun outputs (documents project)
   "Every generated file as (path . text): each target's files, then each page, then the facts."
-  (with-project-values (project)
+  (with-project-values (project documents)
     (append (loop for target in (project-target-list project)
                   append (target-outputs target documents))
             (loop for document in documents

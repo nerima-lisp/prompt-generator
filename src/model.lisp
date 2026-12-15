@@ -49,10 +49,27 @@
   "The labels of the label set named SET, rendered in declaration order as \"a, b, or c\"."
   (set "" :type string :read-only t))
 
-(defstruct (link (:constructor make-link (target parts)))
-  ;; TARGET is a URL string, or (kind . id) for another document.
+(defstruct (link (:constructor make-link (target parts &optional section)))
+  ;; TARGET is a URL string, or (kind . id) for another document. SECTION is the title of a section
+  ;; of a page target. Without PARTS, the link text is the section title in quotes, or else the
+  ;; target page's title.
   (target nil :read-only t)
-  (parts '() :type list :read-only t))
+  (parts '() :type list :read-only t)
+  (section nil :type (or null string) :read-only t))
+
+(defstruct (use-ref (:constructor make-use-ref (template id &optional field)))
+  "A link to the use ID of the template named TEMPLATE, whose text is ID. FIELD is true when a
+:refs field value renders it, so the field check reports a missing use instead of the use check."
+  (template "" :type string :read-only t)
+  (id "" :type string :read-only t)
+  (field nil :read-only t))
+
+(defstruct (index (:constructor make-index (template columns where)))
+  "A table with one row per use of TEMPLATE that every (key value) condition of WHERE selects.
+COLUMNS is a list of (key header) entries; the first column links to the use."
+  (template nil :read-only t)
+  (columns '() :type list :read-only t)
+  (where '() :type list :read-only t))
 
 (defstruct (substitution (:constructor make-substitution (kind value)))
   "Text Claude Code replaces before the model reads the file. KIND is :argument (VALUE is NIL for
@@ -97,7 +114,12 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
         finally (return longest)))
 
 (defun block-part-p (part)
-  (or (item-list-p part) (code-block-p part) (table-p part) (glossary-p part) (blockquote-p part)))
+  (or (item-list-p part) (code-block-p part) (table-p part) (glossary-p part) (blockquote-p part)
+      (index-p part)))
+
+(defun tabular-p (part)
+  "True for a block that renders as a Markdown table."
+  (or (table-p part) (index-p part)))
 
 (defun list-kind (part)
   ":ol or :ul for a block that renders as that kind of Markdown list, or NIL."
@@ -115,10 +137,15 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
     (table (loop for cell in (append (table-columns part) (reduce #'append (table-rows part)))
                  append cell))))
 
-(defstruct (section (:constructor make-section (title body children)))
+(defstruct (section (:constructor make-section (title body children &optional template use-id fields)))
+  "A section. A use of a section template also records the TEMPLATE, its USE-ID, and its FIELDS as a
+plist; its TITLE is \"<id> <title>\"."
   (title "" :type string :read-only t)
   (body '() :type list :read-only t)
-  (children '() :type list :read-only t))
+  (children '() :type list :read-only t)
+  (template nil :read-only t)
+  (use-id nil :read-only t)
+  (fields '() :type list :read-only t))
 
 (defstruct (document (:constructor %make-document))
   (kind nil :type keyword :read-only t)
@@ -131,8 +158,10 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
   (template nil :read-only t)
   (fields '() :type list :read-only t))
 
-(defstruct (field (:constructor make-field (key label value-type required one-of unique disjoint retires)))
-  "One typed claim a template's documents state. VALUE-TYPE is :text, :date, :list, or :refs."
+(defstruct (field (:constructor make-field (key label value-type required one-of unique disjoint retires
+                                            &optional target)))
+  "One typed claim a template's documents state. VALUE-TYPE is :text, :date, :list, :refs, or
+:inline. TARGET names the template whose uses a :refs field names, or is NIL for its own template."
   (key nil :type keyword :read-only t)
   (label "" :type string :read-only t)
   (value-type :text :type keyword :read-only t)
@@ -140,10 +169,12 @@ it), or :import (a path whose file Claude Code loads with a CLAUDE.md)."
   (one-of '() :type list :read-only t)
   (unique nil :type boolean :read-only t)
   (disjoint nil :type (or null keyword) :read-only t)
-  (retires '() :type list :read-only t))
+  (retires '() :type list :read-only t)
+  (target nil :type (or null string) :read-only t))
 
 (defstruct (template (:constructor make-template
-                         (name kind directory fields status current sections separator source-path)))
+                         (name kind directory fields status current sections separator source-path
+                          &optional (label-separator ": ") covered-by)))
   "A project-defined document form: a use (NAME \"<id>\" :field value ... body) becomes a document
 of KIND at DIRECTORY/<id> that opens with its FIELDS as a list. STATUS names the field whose value
 is one of CURRENT for a current document; SECTIONS are the top-level sections every use contains,
@@ -156,7 +187,11 @@ in order."
   (current '() :type list :read-only t)
   (sections '() :type list :read-only t)
   (separator ", " :type string :read-only t)
-  (source-path nil :read-only t))
+  (source-path nil :read-only t)
+  (label-separator ": " :type string :read-only t)
+  ;; Each entry is (:page "<id>" exceptions) or (:refs "<template>" :<field> exceptions), where
+  ;; exceptions is a list of ("<id>" "<reason>").
+  (covered-by '() :type list :read-only t))
 
 (defun current-document-p (document)
   "True unless DOCUMENT is a template use whose status is not one of the template's current values."
@@ -184,7 +219,8 @@ in order."
                         (&key description-budget facts principles actions exhaustive dimensions
                            required-phrases forbidden-phrases unique-sentence-words
                            max-sentence-words similar-sentence-percent shared-phrase-words label-sets constraints
-                           exhaustive-kinds targets guarded-facts fact-relations source-path)))
+                           exhaustive-kinds targets guarded-facts fact-relations source-path
+                           unique-sentence-chars label-list-separator guarded-exceptions)))
   (description-budget nil :type (or null (integer 0)) :read-only t)
   (facts '() :type list :read-only t)
   ;; Each entry is (name url): the named principles documents may cite, with their sources.
@@ -208,7 +244,11 @@ in order."
   (guarded-facts '() :type (or (eql :all) list) :read-only t)
   ;; Each entry is (operator operand operand): a comparison between numeric facts or numbers.
   (fact-relations '() :type list :read-only t)
-  (source-path nil :read-only t))
+  (source-path nil :read-only t)
+  (unique-sentence-chars nil :type (or null (integer 1)) :read-only t)
+  (label-list-separator nil :type (or null string) :read-only t)
+  ;; Each entry is (fact-name (kind "id" "reason") ...): documents that may write the fact's value.
+  (guarded-exceptions '() :type list :read-only t))
 
 (defstruct (label-set (:constructor make-label-set (name labels definitions avoid)))
   "A named set of labels that documents use with LABEL, LABELS, and GLOSSARY. DEFINITIONS is a
@@ -243,14 +283,22 @@ style whose body a format without output styles appends to its instruction file.
 (defvar *label-sets* '()
   "The project's label sets while rendering.")
 
-(defmacro with-project-values ((project) &body body)
-  "Run BODY with the facts, principles, and label sets of PROJECT, which may be NIL, bound for
-rendering."
+(defvar *label-list-separator* nil
+  "The project's :label-list-separator while rendering, or NIL for \"a, b, or c\".")
+
+(defvar *documents* '()
+  "Every document of the project while rendering, which links to titles, sections, and uses read.")
+
+(defmacro with-project-values ((project &optional documents) &body body)
+  "Run BODY with the facts, principles, and label sets of PROJECT, which may be NIL, and with
+DOCUMENTS, bound for rendering."
   (let ((name (gensym "PROJECT")))
     `(let* ((,name ,project)
             (*facts* (and ,name (project-facts ,name)))
             (*principles* (and ,name (project-principles ,name)))
-            (*label-sets* (and ,name (project-label-sets ,name))))
+            (*label-sets* (and ,name (project-label-sets ,name)))
+            (*label-list-separator* (and ,name (project-label-list-separator ,name)))
+            (*documents* ,documents))
        ,@body)))
 
 (defun find-label-set (name)
@@ -352,3 +400,67 @@ target.")
       (add (document-preamble document))
       (walk-sections (lambda (section) (add (section-body section))) (document-sections document)))
     (nreverse parts)))
+
+;;; Records. Every use of a template is a record: a page use is the page it expands into, and a
+;;; section use is a section of the page that holds it.
+
+(defstruct (record (:constructor make-record (id template fields document section)))
+  (id "" :type string :read-only t)
+  (template nil :read-only t)
+  (fields '() :type list :read-only t)
+  (document nil :read-only t)
+  (section nil :read-only t))
+
+(defun document-records (document)
+  "The records DOCUMENT holds: the page use it is, then its section uses in output order."
+  (let ((records '()) (template (document-template document)))
+    (when template
+      (push (make-record (subseq (document-id document) (1+ (length (template-directory template))))
+                         template (document-fields document) document nil)
+            records))
+    (walk-sections (lambda (section)
+                     (when (section-template section)
+                       (push (make-record (section-use-id section) (section-template section)
+                                          (section-fields section) document section)
+                             records)))
+                   (document-sections document))
+    (nreverse records)))
+
+(defvar *record-cache* (make-hash-table :test #'eq :weakness :key :synchronized t))
+
+(defun all-records (documents)
+  "The records of DOCUMENTS, in document order."
+  (or (gethash documents *record-cache*)
+      (setf (gethash documents *record-cache*) (mapcan #'document-records documents))))
+
+(defun record-status (record)
+  (let ((status (template-status (record-template record))))
+    (and status (getf (record-fields record) status))))
+
+(defun record-current-p (record)
+  "True unless RECORD's status is not one of its template's current values."
+  (let ((template (record-template record)))
+    (or (null (template-status template))
+        (and (member (record-status record) (template-current template) :test #'string=) t))))
+
+(defun record-name (record)
+  "How the messages that v0.2.0 already wrote name RECORD: a page use by its page id, a section
+use by its id."
+  (if (record-section record) (record-id record) (document-id (record-document record))))
+
+(defun record-title (record)
+  "The :title of RECORD, or NIL."
+  (let ((section (record-section record)))
+    (if section
+        (subseq (section-title section) (1+ (length (record-id record))))
+        (document-option (record-document record) :title))))
+
+(defun find-record (records template-name id)
+  (find-if (lambda (record)
+             (and (string= (record-id record) id)
+                  (string-equal (template-name (record-template record)) template-name)))
+           records))
+
+(defun record-field-values (record key)
+  (let ((value (getf (record-fields record) key)))
+    (if (listp value) value (list value))))

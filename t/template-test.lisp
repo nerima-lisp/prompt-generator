@@ -89,7 +89,7 @@
             :to-satisfy (mentions "needs the sections \"背景\", \"決定\" in this order; \"決定\" is missing or out of order")))
 
   (it-each (("(template 'a' :kind :skill :directory 'd')" "needs :kind :page")
-            ("(template 'skill' :kind :page :directory 'd')" "takes the name of a built-in form")
+            ("(template 'skill' :kind :page :directory 'd')" "is reserved: it is a form name")
             ("(template 'a' :kind :page :directory 'd/../e')" "needs a :directory of page id segments")
             ("(template 'a' :kind :page :directory 'd' :fields ((:title :label 'T')))" "field :title is reserved")
             ("(template 'a' :kind :page :directory 'd' :fields ((:x :label 'X') (:x :label 'Y')))" "declares field :X twice")

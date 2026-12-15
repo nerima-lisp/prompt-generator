@@ -98,13 +98,57 @@ validation reports."
                      (length from-dirs))))
     (format nil "~{../~*~}~{~A~^/~}" (nthcdr shared from-dirs) (nthcdr shared to-parts))))
 
+(defun sections-titled-in (document title)
+  "The sections of DOCUMENT, at any level, whose title is TITLE."
+  (let ((matches '()))
+    (walk-sections (lambda (section)
+                     (when (string= (section-title section) title) (push section matches)))
+                   (document-sections document))
+    (nreverse matches)))
+
+(defun link-document (link)
+  "The document a link to another document names, or NIL."
+  (let ((target (link-target link)))
+    (and (consp target) (find-document *documents* (car target) (cdr target)))))
+
+(defun page-href (document &optional section)
+  "The path of DOCUMENT, a page, relative to the document being rendered, with the anchor of
+SECTION when given."
+  (format nil "~A~@[#~A~]"
+          (relative-path *document-path* (document-layout-path document))
+          (and section (section-anchor document section))))
+
 (defun link-href (link)
   (let ((target (link-target link)))
     (if (stringp target)
         target
-        (relative-path *document-path* (if (and *target* (not (eq (car target) :page)))
-                                           (target-path *target* (car target) (cdr target))
-                                           (output-path-for (car target) (cdr target)))))))
+        (let* ((document (and (link-section link) (link-document link)))
+               (sections (and document (sections-titled-in document (link-section link)))))
+          (format nil "~A~@[#~A~]"
+                  (relative-path *document-path* (if (and *target* (not (eq (car target) :page)))
+                                                     (target-path *target* (car target) (cdr target))
+                                                     (output-path-for (car target) (cdr target))))
+                  (and (= (length sections) 1) (section-anchor document (first sections))))))))
+
+(defun link-text (link)
+  "The text of LINK: its parts, or else the quoted section title or the target page's title. A
+page without a title renders as a visible placeholder, which validation reports."
+  (cond ((link-parts link) (render-parts (link-parts link)))
+        ((link-section link) (format nil "\"~A\"" (link-section link)))
+        (t (let ((document (link-document link)))
+             (or (and document (document-option document :title))
+                 (format nil "<page ~A has no title>" (cdr (link-target link))))))))
+
+(defun record-href (record)
+  (page-href (record-document record) (record-section record)))
+
+(defun render-use-ref (part)
+  "A use as a link whose text is its id. A use of a missing record renders as a visible
+placeholder, which validation reports."
+  (let ((record (find-record (all-records *documents*) (use-ref-template part) (use-ref-id part))))
+    (if record
+        (format nil "[~A](~A)" (use-ref-id part) (record-href record))
+        (format nil "<missing ~A ~A>" (use-ref-template part) (use-ref-id part)))))
 
 (defun render-parts (parts)
   (with-output-to-string (out)
@@ -115,7 +159,8 @@ validation reports."
         (fact-ref (write-string (render-fact (fact-ref-name part)) out))
         (principle-ref (write-string (render-principle (principle-ref-name part)) out))
         (rule (write-string (render-parts (rule-body part)) out))
-        (link (format out "[~A](~A)" (render-parts (link-parts part)) (link-href part)))
+        (link (format out "[~A](~A)" (link-text part) (link-href part)))
+        (use-ref (write-string (render-use-ref part) out))
         (label-use (write-string (label-use-text part) out))
         (label-list (write-string (render-label-list (label-list-set part)) out))
         (substitution (write-string (render-substitution part) out))))))
@@ -182,9 +227,11 @@ as a visible placeholder, which validation reports."
   (let ((set (find-label-set name)))
     (if set
         (let ((labels (label-set-labels set)))
-          (if (cddr labels)
-              (format nil "~{~A, ~}or ~A" (butlast labels) (car (last labels)))
-              (format nil "~{~A~^ or ~}" labels)))
+          (cond (*label-list-separator*
+                 (format nil (concatenate 'string "~{~A~^" (substitute-string *label-list-separator* "~" "~~") "~}")
+                         labels))
+                ((cddr labels) (format nil "~{~A, ~}or ~A" (butlast labels) (car (last labels))))
+                (t (format nil "~{~A~^ or ~}" labels))))
         (format nil "<undeclared label set ~A>" name))))
 
 (defun render-glossary (glossary)
@@ -211,8 +258,81 @@ and blocks as they read the rest of the document.")
                   (uiop:split-string (render-body (blockquote-parts quote))
                                      :separator '(#\Newline))))))
 
+(defun substitute-string (string old new)
+  "STRING with every OLD replaced by NEW."
+  (with-output-to-string (out)
+    (loop with start = 0
+          for position = (search old string :start2 start)
+          do (write-string string out :start start :end (or position (length string)))
+          while position
+          do (write-string new out)
+             (setf start (+ position (length old))))))
+
+(defun index-template-name (index)
+  (let ((template (index-template index)))
+    (if (template-p template) (template-name template) template)))
+
+(defun index-records (index records)
+  "The records of RECORDS that INDEX selects, in ascending order of id."
+  (let ((name (index-template-name index)))
+    (sort (remove-if-not
+           (lambda (record)
+             (let ((template (record-template record)))
+               (and (string-equal (template-name template) name)
+                    (every (lambda (condition)
+                             (destructuring-bind (key value) condition
+                               (let ((field (find key (template-fields template) :key #'field-key)))
+                                 (and field (member value (record-field-values record key)
+                                                    :test #'equal)))))
+                           (index-where index)))))
+           records)
+          #'string< :key #'record-id)))
+
+(defun field-cell (record field)
+  "The parts that show FIELD of RECORD in an index cell, or NIL when the record does not state it."
+  (let* ((template (record-template record))
+         (key (field-key field))
+         (value (getf (record-fields record) key)))
+    (when value
+      (ecase (field-value-type field)
+        ((:text :date) (list value))
+        (:list (list (format nil (concatenate 'string "~{~A~^"
+                                              (substitute-string (template-separator template) "~" "~~")
+                                              "~}")
+                             value)))
+        (:inline value)
+        (:refs (loop for (ref . rest) on value
+                     collect (if (refs-as-links-p template field)
+                                 (make-link (cons :page (format nil "~A/~A" (template-directory template) ref))
+                                            (list ref))
+                                 (make-use-ref (or (field-target field) (template-name template)) ref t))
+                     when rest collect (template-separator template)))))))
+
+(defun index-table (index)
+  "The table INDEX renders from the records it selects."
+  (make-table
+   (mapcar (lambda (column) (list (second column))) (index-columns index))
+   (loop for record in (index-records index (all-records *documents*))
+         collect (loop for (key) in (index-columns index)
+                       for first = t then nil
+                       for text = (case key
+                                    (:id (record-id record))
+                                    (:title (or (record-title record) (record-id record))))
+                       collect (cond (first
+                                      (list (if (record-section record)
+                                                (make-link (cons :page (document-id (record-document record)))
+                                                           (list text)
+                                                           (section-title (record-section record)))
+                                                (make-link (cons :page (document-id (record-document record)))
+                                                           (list text)))))
+                                     ((eq key :id) (list (record-id record)))
+                                     ((eq key :title) (let ((title (record-title record))) (and title (list title))))
+                                     (t (field-cell record (find key (template-fields (record-template record))
+                                                                 :key #'field-key))))))))
+
 (defun render-block (block)
   (etypecase block
+    (index (render-table (index-table block)))
     (glossary (render-glossary block))
     (blockquote (render-blockquote block))
     (item-list (render-item-list block))

@@ -205,6 +205,28 @@ kind to name instead."
         (when other
           (values (- end (length name)) (length name) (document-id other)))))))
 
+(defun replace-principle (form n principles)
+  "FORM with its Nth (principle ...) outside link text replaced by a plain link to the
+principle's URL, and the principle's name; NIL when there is no Nth one."
+  (let ((seen 0) (name nil))
+    (labels ((walk (item)
+               (cond ((atom item) item)
+                     ((operator-name-p item "LINK") item)
+                     ((and (operator-name-p item "PRINCIPLE") (stringp (second item))
+                           (assoc (second item) principles :test #'string=))
+                      (if (and (null name) (= seen n))
+                          (progn (setf name (second item))
+                                 (remember-source-line
+                                  (list (source-symbol "LINK")
+                                        (second (assoc (second item) principles :test #'string=))
+                                        (second item))
+                                  (source-line item)))
+                          (progn (incf seen) item)))
+                     (t (let ((walked (mapcar #'walk item)))
+                          (if (source-line item) (remember-source-line walked (source-line item)) walked))))))
+      (let ((result (walk form)))
+        (values result name)))))
+
 (defun mutant-classes ()
   (list
    (make-mutant-class
@@ -340,6 +362,41 @@ kind to name instead."
                  collect (list target (list sentence)
                                (format nil "copied a sentence of ~A" (document-label document))))))))
    (make-mutant-class
+    "repeated-chars-sentence" "shares a sentence" (lambda (documents project)
+                                  (declare (ignore documents))
+                                  (and project (project-unique-sentence-chars project)))
+    (lambda (entries documents project limit)
+      (let* ((positions (mapcar #'first (document-entries entries)))
+             (minimum (project-unique-sentence-chars project)))
+        (insertion-mutants
+         "repeated-chars-sentence" entries limit
+         (loop for document in documents
+               for position in positions
+               for sentence = (find-if (lambda (sentence) (>= (char-count sentence) minimum))
+                                       (document-char-sentences document))
+               for target = (next-document-position entries position)
+               when (and sentence target (/= target position))
+                 collect (list target (list sentence)
+                               (format nil "copied a sentence of ~A" (document-label document))))))))
+   (make-mutant-class
+    "plain-source-link" "the source of principle"
+    (lambda (documents project)
+      (and project
+           (some (lambda (document) (some #'principle-ref-p (document-parts document))) documents)))
+    (lambda (entries documents project limit)
+      (declare (ignore documents))
+      (let ((mutants '()))
+        (loop for (position label form) in (document-entries entries)
+              do (loop for n from 0
+                       for (mutated name) = (multiple-value-list
+                                             (replace-principle form n (project-principles project)))
+                       while (and name (< (length mutants) limit))
+                       do (push (list "plain-source-link" label
+                                      (format nil "wrote principle ~S as a plain link" name)
+                                      (mutate-entry entries position mutated))
+                                mutants)))
+        (nreverse mutants))))
+   (make-mutant-class
     "shared-phrase" " shares " (lambda (documents project)
                                   (declare (ignore documents))
                                   (and project (project-shared-phrase-words project)))
@@ -433,15 +490,17 @@ kind to name instead."
                                         (declare (ignore documents))
                                         (and project (project-guarded-facts project)))
     (lambda (entries documents project limit)
-      (declare (ignore documents))
       (let ((guarded (project-guarded-facts project))
-            (position (first (first (document-entries entries)))))
+            (positions (mapcar #'first (document-entries entries))))
         (insertion-mutants
          "copied-fact" entries limit
          (loop for (name value) in (project-facts project)
                for text = (if (listp value) (first value) value)
-               when (or (eq guarded :all) (member name guarded :test #'string=))
-                 collect (list position (list (format nil "Keep it at ~A." text))
+               for index = (position-if-not (lambda (document)
+                                              (guarded-exception-p project name document))
+                                            documents)
+               when (and index (or (eq guarded :all) (member name guarded :test #'string=)))
+                 collect (list (nth index positions) (list (format nil "Keep it at ~A." text))
                                (format nil "wrote the value of fact ~S" name)))))))
    (make-mutant-class
     "negated-sentence" nil (constantly t)
@@ -536,7 +595,7 @@ each survivor is (label description)."
           (values baseline '())
           (multiple-value-bind (documents project) (parse-sources entries)
             (values '()
-                    (with-project-values (project)
+                    (with-project-values (project documents)
                       (loop for class in (mutant-classes)
                             for enabled = (and (funcall (mutant-class-enabled class) documents project) t)
                             for mutants = (and enabled (funcall (mutant-class-build class) entries documents project limit))
