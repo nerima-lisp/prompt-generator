@@ -34,6 +34,10 @@ inputs.prompt-generator = {
 
 The package is =prompt-generator.packages.${system}.default=, for =x86_64-linux= and =aarch64-darwin=.
 
+The opt-in bilingual similar-sentence check is experimental and its
+independent evaluation gate has not passed. Its measured results and
+limitations are documented in the [[https://nerima-lisp.github.io/prompt-generator/reference/checks/][Checks reference]].
+
 * Documentation
 - [[https://nerima-lisp.github.io/prompt-generator/getting-started/][Getting started]]
 - [[https://nerima-lisp.github.io/prompt-generator/guide/source-format/][Source format]]

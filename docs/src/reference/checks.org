@@ -92,6 +92,19 @@ Japanese script means Hiragana, Katakana, or a CJK unified ideograph, including 
 
 Existing =:similar-sentence-percent= configurations can produce different scores and reports because extraction and scoring have changed. Review the reported pairs and adjust the configured threshold if needed. =:unique-sentence-chars= continues to control only exact sentence repeats.
 
+The opt-in bilingual similar-sentence check is experimental. On tuning2, an
+adjustment set close to real documents (MDN English and Japanese; pairs on
+which two label sets agreed), the shipped measure had recall 20/25 with 59
+false positives among 123 negative English pairs, and recall 22/22 with 60
+false positives among 83 negative pairs containing Japanese. False positives
+are frequent for sentences containing Japanese. A search for candidates with
+false-positive rates at or below 10% found none with useful recall; the
+selected candidate reached recall 1/25 for English and 6/22 for
+Japanese-containing pairs. Sentences with the same structure but different
+identifiers or numbers are prone to being marked as duplicates. The
+independent evaluation gate has not passed; treat these results as reference
+only.
+
 * Rules and phrases
 See [[file:../guide/rules.org][Rules]] for what these mean.
 
