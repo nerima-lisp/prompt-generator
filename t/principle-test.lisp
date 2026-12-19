@@ -177,7 +177,7 @@ word lists, by comparing every pair."
     (expect (principle-problems "(project :unique-sentence-words 5 :similar-sentence-percent 50)"
                                 "(skill \"a\" :description \"d\" \"Run the whole gate before you push the branch.\")"
                                 "(skill \"b\" :description \"d\" \"Run the whole gate before you push a branch.\")")
-            :to-equal '("skill \"b\" has a sentence 100% similar to one in skill \"a\", over :similar-sentence-percent 50: \"Run the whole gate before you push a branch.\" and \"Run the whole gate before you push the branch.\"; keep it in one document and refer to it from the other")))
+            :to-equal '("skill \"b\" \"Run the whole gate before you push a branch.\" (100% similar to one in skill \"a\", at least :similar-sentence-percent 50) and skill \"a\" \"Run the whole gate before you push the branch.\". Compare negation, numbers, and targets before editing.")))
 
   (it-property "reports exactly the cross-document pairs at or above the percentage, except exact repeats"
       ((documents (gen-list (gen-list (gen-list (gen-integer :min 0 :max 2) :min-length 3 :max-length 7)

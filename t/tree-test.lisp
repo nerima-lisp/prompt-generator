@@ -78,6 +78,29 @@
             :to-be expected)))
 
 (describe "generate-tree"
+  (it "rejects a missing input, empty source tree or project alone before pruning"
+    (with-project (source output)
+      (write-file output "agents/old.md" "keep")
+      (dolist (input (list (merge-pathnames "missing/" source) source source))
+        (expect (check-tree input output) :to-be-truthy)
+        (multiple-value-bind (changes problems) (generate-tree input output)
+          (expect changes :to-be nil)
+          (expect problems :to-be-truthy))
+        (expect (read-file output "agents/old.md") :to-equal "keep")
+        (when (eq input source) (write-file source "project.lisp" "(project)")))))
+
+  (it "preflights the last output before writing the first"
+    (with-project (source output)
+      (write-sources source "agents/a.lisp" "(agent \"a\" :description \"A.\")"
+                            "skills/b/SKILL.lisp" "(skill \"b\" :description \"B.\")")
+      (write-file output "skills" "occupied")
+      (expect (check-tree source output) :to-satisfy (mentions "skills"))
+      (multiple-value-bind (changes problems) (generate-tree source output)
+        (expect changes :to-be nil)
+        (expect problems :to-satisfy (mentions "skills")))
+      (expect (read-file output "agents/a.md") :to-be nil)
+      (expect (read-file output "skills") :to-equal "occupied")))
+
   (it "writes each document, then reports nothing to change on a second run"
     (with-project (source output)
       (write-sources source

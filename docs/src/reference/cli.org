@@ -15,7 +15,11 @@ delete agents/old.md
 2 changes
 #+end_src
 
-When a check fails, it writes and deletes nothing, prints each problem and a count to standard error, and exits 1.
+Before writing, both commands reject empty source trees, including ones with only a project definition. If you remove the last document, review and remove its generated files explicitly. A missing source directory still gives exit status 2.
+
+The generator resolves the output root itself. Under that root it rejects symbolic links at managed files and directories that can contain them. It also rejects linked destinations with multiple hard links and ambiguous file names on case-insensitive volumes. Use a separate output directory if the target layout would cross a link.
+
+When a check fails, the generator writes and deletes nothing, prints each problem and a count to standard error, and exits 1. An I/O error during a write or deletion stops generation. Earlier changes remain. Fix the reported path, run =check= to review the remaining changes, then run =generate= again. Keep other writers out of the output tree during generation.
 
 A managed file is =facts.json= or one of the paths a target's format writes under the target's directory, listed in [[file:../guide/targets.org][Targets]]: for example =CLAUDE.md=, =AGENTS.md=, =skills/*/SKILL.md=, =skills/*/references/*.md=, =commands/*.md=, and =agents/*.toml=. Inside a named target's directory every such path is managed. At the root, =CLAUDE.md= and =rules/*.md= are managed only while the sources have instructions or rule files, so a hand-written =CLAUDE.md= stays in a project without instructions. Other files, such as a skill's scripts, are never touched. Neither are files that a target removed from =:targets=, or an earlier layout, wrote; delete those by hand. A [[file:../guide/pages.org][page]] is written but not managed: =generate= does not delete the file of a page whose source is gone, and =check= does not report it, so delete it by hand after renaming or removing the source.
 

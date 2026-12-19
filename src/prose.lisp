@@ -371,15 +371,14 @@ writes bare, in its plain text."
         for other = (similarity-sentence-document second)
         for score = (floor (* 100 (similarity-diagnostic-shared diagnostic))
                            (similarity-diagnostic-union diagnostic))
-        collect (if (eq document other)
-                    (format nil "~@[~A: ~]~A has two sentences ~D% similar, over :similar-sentence-percent ~D: ~S and ~S; keep one"
-                            (similarity-location second) (document-label other) score
-                            (project-similar-sentence-percent project)
-                            (similarity-sentence-text first) (similarity-sentence-text second))
-                    (format nil "~@[~A: ~]~A has a sentence ~D% similar to one in ~A, over :similar-sentence-percent ~D: ~S and ~S; keep it in one document and refer to it from the other"
-                            (similarity-location second) (document-label other) score (document-label document)
-                            (project-similar-sentence-percent project)
-                            (similarity-sentence-text second) (similarity-sentence-text first)))))
+        for comparison = (if (eq document other)
+                             (format nil "two sentences are ~D% similar" score)
+                             (format nil "~D% similar to one in ~A" score (document-label document)))
+        collect (format nil "~@[~A: ~]~A ~S (~A, at least :similar-sentence-percent ~D) and ~
+~@[~A: ~]~A ~S. Compare negation, numbers, and targets before editing."
+                        (similarity-location second) (document-label other)
+                        (similarity-sentence-text second) comparison (project-similar-sentence-percent project)
+                        (similarity-location first) (document-label document) (similarity-sentence-text first))))
 (defun shared-phrase-units (documents)
   (labels ((unit-for (document parts)
                  (multiple-value-bind (text origins)

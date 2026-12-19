@@ -1,6 +1,14 @@
 (in-package #:prompt-generator/test)
 
 (describe "parse-form"
+  (it-each (("https://example.org/)x(") ("http://") ("https:///path")
+            ("http://?query") ("https://#anchor"))
+      "rejects an invalid URL ~A in both links and principles"
+      (url)
+    (dolist (pattern '("(instructions \"a\" (link ~S \"Text\"))"
+                       "(project :principles ((\"Name\" ~S)))"))
+      (expect (source-condition (format nil pattern url)) :to-be-type-of 'source-error)))
+
   (it "reads a document's kind, id, and output path"
     (let ((document (source "(reference \"review/tests\" \"Body.\")")))
       (expect (document-kind document) :to-be :reference)

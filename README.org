@@ -21,6 +21,12 @@ nix run github:nerima-lisp/prompt-generator -- generate src .   # writes skills/
 nix run github:nerima-lisp/prompt-generator -- check src .      # exits 1 if the Markdown is stale
 #+end_src
 
+Run =check= before generating into an existing tree. Review any files
+listed as having no source. The next =generate= removes those managed
+files. Both commands reject a source tree with no documents, even if it
+contains a project definition. To retire the last document, review and
+remove its generated files explicitly.
+
 * Install
 In a flake that has a =nixpkgs= input:
 
@@ -54,6 +60,20 @@ nix fmt              # format Nix sources (treefmt)
 #+end_src
 
 Tests live in =t/= and run under [[https://github.com/nerima-lisp/cl-weave][cl-weave]], the org's test framework.
+
+Run the additional checks from the repository root. The format check
+requires Python 3.14.10 with PyYAML 6.0.4. The performance check runs
+each input once to warm up and five times to measure it. Run it alone.
+
+#+begin_src sh
+for check in safety links formats diagnostics semantics accuracy guide performance; do
+  sh "t/quality/$check.sh" || exit 1
+done
+#+end_src
+
+The accuracy check tests the evaluator on synthetic examples. Its
+=unavailable= result for empty input means no independent assessment
+has been made. Keep the current scoring method in that case.
 
 * Contributing
 See the org-wide [[https://github.com/nerima-lisp/.github/blob/main/CONTRIBUTING.md][CONTRIBUTING]] guide and the [[https://github.com/nerima-lisp/.github/blob/main/PACKAGE_STANDARD.org][package standard]].

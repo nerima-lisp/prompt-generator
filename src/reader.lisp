@@ -211,13 +211,22 @@ backticks" form))
   (mapcar (lambda (item) (with-source-error-form (item) (or (parse-inline path item) (source-fail path "~A: expected text or an inline form, got ~S" context item))))
           items))
 
-(defun url-p (string)
-  "True for an http or https URL without whitespace, angle brackets, backslashes, or unbalanced
-parentheses, which would end the Markdown link early."
-  (and (stringp string)
-       (or (uiop:string-prefix-p "https://" string) (uiop:string-prefix-p "http://" string))
-       (notany (lambda (char) (or (line-break-or-control-p char) (find char " <>\\"))) string)
-       (= (count #\( string) (count #\) string))))
+(defun url-p (string path)
+  (let ((start (and (stringp string)
+                    (cond ((uiop:string-prefix-p "https://" string) 8)
+                          ((uiop:string-prefix-p "http://" string) 7)))))
+    (when start
+      (when (or (= start (length string)) (find (char string start) "/?#"))
+        (source-fail path "URL ~S has an empty authority" string))
+      (loop with depth = 0
+            for i from start below (length string)
+            for char = (char string i)
+            do (cond ((or (line-break-or-control-p char) (find char " <>\\")) (return nil))
+                     ((char= char #\() (incf depth))
+                     ((char= char #\))
+                      (when (minusp (decf depth))
+                        (source-fail path "URL ~S closes a parenthesis before it opens" string))))
+            finally (return (zerop depth))))))
 
 (defun parse-link (path form)
   "A link to a URL, to (<kind> \"<id>\"), or to (:page \"<id>\" \"<section title>\"). A link to a page
@@ -226,7 +235,7 @@ may leave out its text."
     (let* ((target (second form))
            (section (and (consp target) (eq (first target) :page) (third target)))
            (page-p (and (consp target) (eq (first target) :page)))
-           (target (cond ((url-p target) target)
+           (target (cond ((url-p target path) target)
                          ((and (consp target) (assoc (first target) *kinds*)
                                (stringp (second target))
                                (or (null (cddr target))
@@ -582,7 +591,7 @@ a number" (source-text relation) *relation-operators*)))))
     (dolist (entry principles principles)
       (with-source-error-form (entry)
         (unless (and (consp entry) (principle-name-p (first entry))
-                     (consp (rest entry)) (null (cddr entry)) (url-p (second entry)))
+                     (consp (rest entry)) (null (cddr entry)) (url-p (second entry) path))
           (source-fail path "principle ~S needs a one-line name without brackets and an http(s) URL of ~
 its source" entry))
         (when (member (first entry) names :test #'string-equal)
