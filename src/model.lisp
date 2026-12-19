@@ -220,7 +220,8 @@ in order."
                            required-phrases forbidden-phrases unique-sentence-words
                            max-sentence-words similar-sentence-percent shared-phrase-words label-sets constraints
                            exhaustive-kinds targets guarded-facts fact-relations source-path
-                           unique-sentence-chars label-list-separator guarded-exceptions)))
+                           unique-sentence-chars similar-sentence-chars shared-phrase-chars
+                           label-list-separator guarded-exceptions)))
   (description-budget nil :type (or null (integer 0)) :read-only t)
   (facts '() :type list :read-only t)
   ;; Each entry is (name url): the named principles documents may cite, with their sources.
@@ -235,7 +236,9 @@ in order."
   (unique-sentence-words nil :type (or null (integer 1)) :read-only t)
   (max-sentence-words nil :type (or null (integer 1)) :read-only t)
   (similar-sentence-percent nil :type (or null (integer 1 99)) :read-only t)
+  (similar-sentence-chars nil :type (or null (integer 1)) :read-only t)
   (shared-phrase-words nil :type (or null (integer 4)) :read-only t)
+  (shared-phrase-chars nil :type (or null (integer 4)) :read-only t)
   (label-sets '() :type list :read-only t)
   (constraints '() :type list :read-only t)
   (exhaustive-kinds '() :type list :read-only t)

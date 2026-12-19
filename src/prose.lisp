@@ -320,57 +320,92 @@ writes bare, in its plain text."
                                                    0 (min count 12))
                                            (> count 12)))))))
 
-(defun similar-sentence-errors (documents project sentence-cache)
-  "Report different sentences with sufficiently similar content words."
-  (let ((percent (and project (project-similar-sentence-percent project)))
-        (limit (and project (project-unique-sentence-words project))))
-    (when (and percent limit)
+(defun japanese-script-p (character)
+  (let ((code (char-code character)))
+    (or (<= #x3040 code #x30ff) (<= #x31f0 code #x31ff)
+        (<= #x3400 code #x4dbf) (<= #x4e00 code #x9fff)
+        (<= #xff66 code #xff9f) (<= #x1aff0 code #x1afff)
+        (<= #x1b000 code #x1b16f) (<= #x20000 code #x2a6df)
+        (<= #x2a700 code #x2ee5f)
+        (<= #x30000 code #x3347f))))
+
+(defun similarity-eligible-p (sentence project)
+  (let ((text (similarity-sentence-normalized sentence))
+        (chars (project-similar-sentence-chars project))
+        (words (project-unique-sentence-words project)))
+    (if (and chars (some #'japanese-script-p text))
+        (>= (char-count text) chars)
+        (and words (>= (word-count text) words)))))
+
+(defun similarity-diagnostics (documents project)
+  (let ((percent (and project (project-similar-sentence-percent project))))
+    (when percent
       (let* ((units (loop for document in documents
-                          append (loop for sentence in (cdr (assoc document sentence-cache :test #'eq))
-                                       when (>= (word-count sentence) limit)
-                                       collect (cl-text-similarity-kit:make-unit
-                                                :group document :location (cons document sentence)
-                                                :text sentence :tokens (cl-text-similarity-kit:words sentence)))))
-             (pairs (cl-text-similarity-kit:search-pairs units
-                                                         :measure :content :scope :all
-                                                         :threshold (/ percent 100)))
-             (unit-vector (coerce units (quote vector))))
+                          append (loop for sentence in (similarity-sentences document)
+                                       for text = (similarity-sentence-normalized sentence)
+                                       when (similarity-eligible-p sentence project)
+                                         collect (cl-text-similarity-kit:make-unit
+                                                  :group document :location sentence :text text
+                                                  :tokens (similarity-sentence-tokens sentence)))))
+             (vector (coerce units 'vector))
+             (pairs (cl-text-similarity-kit:search-pairs units :measure :bilingual :scope :all
+                                                         :threshold (/ percent 100))))
         (loop for pair in pairs
-              for first = (cl-text-similarity-kit:unit-location
-                           (aref unit-vector (cl-text-similarity-kit:pair-first pair)))
-              for second = (cl-text-similarity-kit:unit-location
-                            (aref unit-vector (cl-text-similarity-kit:pair-second pair)))
-              for document = (car first)
-              for other = (car second)
-              for sentence = (cdr first)
-              for other-sentence = (cdr second)
-              for percent-score = (floor (* 100 (cl-text-similarity-kit:pair-shared pair))
-                                         (cl-text-similarity-kit:pair-union pair))
-              collect (if (eq document other)
-                          (format nil "~@[~A: ~]~A has two sentences ~D% similar, over :similar-sentence-percent ~D: ~S and ~S; keep one"
-                                  (source-location (document-source-path other) sentence)
-                                  (document-label other) percent-score percent sentence other-sentence)
-                        (format nil "~@[~A: ~]~A has a sentence ~D% similar to one in ~A, over :similar-sentence-percent ~D: ~S and ~S; keep it in one document and refer to it from the other"
-                                (source-location (document-source-path other) other-sentence)
-                                (document-label other) percent-score (document-label document)
-                                percent other-sentence sentence)))))))
+              collect (make-similarity-diagnostic
+                       :first (cl-text-similarity-kit:unit-location (aref vector (cl-text-similarity-kit:pair-first pair)))
+                       :second (cl-text-similarity-kit:unit-location (aref vector (cl-text-similarity-kit:pair-second pair)))
+                       :shared (cl-text-similarity-kit:pair-shared pair)
+                       :union (cl-text-similarity-kit:pair-union pair)))))))
+
+(defun similarity-location (sentence)
+  (let ((path (document-source-path (similarity-sentence-document sentence)))
+        (line (similarity-sentence-line sentence)))
+    (and path (if line (format nil "~A:~D" path line) path))))
+
+(defun similar-sentence-errors (documents project sentence-cache)
+  (declare (ignore sentence-cache))
+  (loop for diagnostic in (similarity-diagnostics documents project)
+        for first = (similarity-diagnostic-first diagnostic)
+        for second = (similarity-diagnostic-second diagnostic)
+        for document = (similarity-sentence-document first)
+        for other = (similarity-sentence-document second)
+        for score = (floor (* 100 (similarity-diagnostic-shared diagnostic))
+                           (similarity-diagnostic-union diagnostic))
+        collect (if (eq document other)
+                    (format nil "~@[~A: ~]~A has two sentences ~D% similar, over :similar-sentence-percent ~D: ~S and ~S; keep one"
+                            (similarity-location second) (document-label other) score
+                            (project-similar-sentence-percent project)
+                            (similarity-sentence-text first) (similarity-sentence-text second))
+                    (format nil "~@[~A: ~]~A has a sentence ~D% similar to one in ~A, over :similar-sentence-percent ~D: ~S and ~S; keep it in one document and refer to it from the other"
+                            (similarity-location second) (document-label other) score (document-label document)
+                            (project-similar-sentence-percent project)
+                            (similarity-sentence-text second) (similarity-sentence-text first)))))
 (defun shared-phrase-units (documents)
   (labels ((unit-for (document parts)
                  (multiple-value-bind (text origins)
                      (merge-provenance
                       (mapcar (lambda (part)
-                                (if (stringp part) (cons part part) (cons (string #\Null) part)))
+                                (if (stringp part)
+                                    (cons part (map 'vector (lambda (index) (cons part index))
+                                                    (loop for index below (length part) collect index)))
+                                    (cons (string #\Null) (vector nil))))
                               parts))
-                   (let ((tokens '()) (sources '()) (start nil) (index 0) (length (length text)))
+                   (let ((tokens '()) (sources '()) (starts '()) (ends '())
+                         (start nil) (index 0) (length (length text)))
                      (labels ((finish (end)
                                 (when start
                                   (push (string-downcase (subseq text start end)) tokens)
-                                  (push (aref origins start) sources)
+                                  (push (car (aref origins start)) sources)
+                                  (push (aref origins start) starts)
+                                  (let ((last (aref origins (1- end))))
+                                    (push (cons (car last) (1+ (cdr last))) ends))
                                   (setf start nil)))
                               (break-at (end)
                                 (finish end)
                                 (push :break tokens)
-                                (push nil sources)))
+                                (push nil sources)
+                                (push nil starts)
+                                (push nil ends)))
                        (loop while (< index length)
                              for char = (char text index)
                              do (cond
@@ -395,7 +430,9 @@ writes bare, in its plain text."
                                   (t (finish index) (incf index))))
                        (finish length))
                      (let* ((tokens (nreverse tokens))
-                            (location (list document tokens (coerce (nreverse sources) 'vector))))
+                            (location (list document tokens (coerce (nreverse sources) 'vector)
+                                            (coerce (nreverse starts) 'vector)
+                                            (coerce (nreverse ends) 'vector))))
                        (cl-text-similarity-kit:make-unit :group document :location location
                                                           :text "" :tokens tokens)))))
                (units-for (document)
@@ -428,6 +465,107 @@ writes bare, in its plain text."
                                                (source-location (document-source-path second) source)
                                                (document-label second) (length runs) minimum
                                                (document-label first) (format nil "~{~A~^ ~}" tokens)))))))))
+
+(defun similarity-clean-blocks (document)
+  (loop for run in (similarity-runs document)
+        append (mapcar #'similarity-clean (similarity-blocks run))))
+
+(defun same-source-position-p (first second)
+  (and first second (eq (car first) (car second)) (= (cdr first) (cdr second))))
+
+(defun word-run-range (run firstp)
+  (let* ((location (if firstp (cl-text-similarity-kit:shared-run-first-location run)
+                       (cl-text-similarity-kit:shared-run-second-location run)))
+         (start (if firstp (cl-text-similarity-kit:shared-run-first-start run)
+                    (cl-text-similarity-kit:shared-run-second-start run)))
+         (end (+ start (length (cl-text-similarity-kit:shared-run-tokens run)) -1)))
+    (cons (aref (fourth location) start) (aref (fifth location) end))))
+
+(defun matching-word-run-p (run first-start first-end second-start second-end)
+  (let ((first (word-run-range run t)) (second (word-run-range run nil)))
+    (and (same-source-position-p first-start (car first))
+         (same-source-position-p first-end (cdr first))
+         (same-source-position-p second-start (car second))
+         (same-source-position-p second-end (cdr second)))))
+
+(defun shared-character-run (first-blocks second-blocks minimum word-run)
+  (flet ((eligible-block-p (block)
+           (let ((text (similarity-run-text block)))
+             (and (>= (char-count text) minimum)
+                  (some #'japanese-script-p text)))))
+    (unless (and (some #'eligible-block-p first-blocks)
+                 (some #'eligible-block-p second-blocks))
+      (return-from shared-character-run nil)))
+  (let ((indexes
+          (loop for second in second-blocks
+                for text = (similarity-run-text second)
+                for index = (make-hash-table :test #'equal)
+                do (loop for j from 0 to (- (length text) 4)
+                         for key = (subseq text j (+ j 4))
+                         unless (find #\Null key)
+                           do (push j (gethash key index)))
+                   (maphash (lambda (key positions) (setf (gethash key index) (nreverse positions))) index)
+                collect (cons second index))))
+  (dolist (first first-blocks)
+    (let ((a (similarity-run-text first)) (a-origins (similarity-run-origins first)))
+      (loop for i from 0 to (- (length a) 4)
+            for key = (subseq a i (+ i 4))
+            do (dolist (indexed indexes)
+                 (let* ((second (car indexed)) (b (similarity-run-text second))
+                        (b-origins (similarity-run-origins second)))
+                   (loop for j in (gethash key (cdr indexed))
+                         when (and (char/= (char a i) #\Null)
+                                   (char= (char a i) (char b j))
+                                   (not (and (plusp i) (plusp j)
+                                             (char/= (char a (1- i)) #\Null)
+                                             (char= (char a (1- i)) (char b (1- j))))))
+                           do (let ((length 0) (count 0) (japanese nil))
+                                (loop while (and (< (+ i length) (length a))
+                                                 (< (+ j length) (length b))
+                                                 (char/= (char a (+ i length)) #\Null)
+                                                 (char= (char a (+ i length)) (char b (+ j length))))
+                                      do (let ((char (char a (+ i length))))
+                                           (unless (member char '(#\Space #\Tab #\Newline #\Return)) (incf count))
+                                           (when (japanese-script-p char) (setf japanese t)))
+                                         (incf length))
+                                (when (and japanese (>= count minimum))
+                                  (let* ((first-start (aref a-origins i))
+                                         (second-start (aref b-origins j))
+                                         (a-last (aref a-origins (+ i length -1)))
+                                         (b-last (aref b-origins (+ j length -1)))
+                                         (first-end (and a-last (cons (car a-last) (1+ (cdr a-last)))))
+                                         (second-end (and b-last (cons (car b-last) (1+ (cdr b-last))))))
+                                    (unless (and word-run (matching-word-run-p word-run first-start first-end
+                                                                              second-start second-end))
+                                      (return-from shared-character-run
+                                        (list (subseq a i (+ i length))
+                                              (or second-start
+                                                  (find-if #'identity b-origins :start j :end (+ j length)))))))))))))))))
+
+(defun shared-character-errors (documents project)
+  (let ((minimum (and project (project-shared-phrase-chars project))))
+    (when minimum
+      (let* ((word-minimum (project-shared-phrase-words project))
+             (word-runs (and word-minimum
+                             (cl-text-similarity-kit:shared-runs (shared-phrase-units documents) word-minimum)))
+             (blocks (mapcar (lambda (document) (cons document (similarity-clean-blocks document))) documents)))
+        (loop for (first . rest) on documents
+              append (loop for second in rest
+                           for word-run = (find-if (lambda (run)
+                                                     (and (eq first (first (cl-text-similarity-kit:shared-run-first-location run)))
+                                                          (eq second (first (cl-text-similarity-kit:shared-run-second-location run)))))
+                                                   word-runs)
+                           for match = (shared-character-run (cdr (assoc first blocks :test #'eq))
+                                                             (cdr (assoc second blocks :test #'eq)) minimum word-run)
+                           when match
+                             collect (let* ((origin (second match))
+                                            (source (car origin))
+                                            (line (and source (source-line source)
+                                                       (+ (source-line source) (count #\Newline source :end (cdr origin)))))
+                                            (path (document-source-path second)))
+                                       (format nil "~@[~A: ~]~A shares a run of at least ~D characters with ~A, such as ~S; keep the text in one document and refer to it from the other"
+                                               (and path (if line (format nil "~A:~D" path line) path))
+                                               (document-label second) minimum (document-label first) (first match)))))))))
 
 ;;; Label sets: a word that labels a status or a class means one thing per set. A label that two
 ;;; sets share is ambiguous in plain text, and an alias a set avoids stands in for its labels.

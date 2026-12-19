@@ -736,7 +736,8 @@ applies only to the other formats" name))
         (split-options path (rest form) '(:description-budget :facts :actions :exhaustive :dimensions
                                           :require :forbid :constraints :exhaustive-kinds :targets
                                           :principles :unique-sentence-words :max-sentence-words
-                                          :similar-sentence-percent :shared-phrase-words :label-sets
+                                          :similar-sentence-percent :similar-sentence-chars
+                                          :shared-phrase-words :shared-phrase-chars :label-sets
                                           :guarded-facts :fact-relations :unique-sentence-chars
                                           :label-list-separator))
       (when body
@@ -744,7 +745,8 @@ applies only to the other formats" name))
       (destructuring-bind (&key description-budget facts actions exhaustive dimensions
                              ((:require required)) ((:forbid forbidden)) constraints exhaustive-kinds
                              targets principles unique-sentence-words max-sentence-words
-                             similar-sentence-percent shared-phrase-words label-sets guarded-facts
+                             similar-sentence-percent similar-sentence-chars shared-phrase-words
+                             shared-phrase-chars label-sets guarded-facts
                              fact-relations unique-sentence-chars label-list-separator)
           options
         (with-source-error-form (description-budget)
@@ -766,12 +768,19 @@ applies only to the other formats" name))
           (unless (typep similar-sentence-percent '(or null (integer 1 99)))
             (source-fail path ":similar-sentence-percent needs an integer from 1 to 99")))
         (with-source-error-form (similar-sentence-percent)
-          (when (and similar-sentence-percent (null unique-sentence-words))
-            (source-fail path ":similar-sentence-percent needs :unique-sentence-words, the length of ~
-the shortest sentence it compares")))
+          (when (and similar-sentence-percent (null unique-sentence-words) (null similar-sentence-chars))
+            (source-fail path ":similar-sentence-percent needs :unique-sentence-words or :similar-sentence-chars")))
+        (with-source-error-form (similar-sentence-chars)
+          (unless (or (not (loop for key in options by #'cddr thereis (eq key :similar-sentence-chars)))
+                      (typep similar-sentence-chars '(integer 1)))
+            (source-fail path ":similar-sentence-chars needs a positive integer")))
         (with-source-error-form (shared-phrase-words)
           (unless (typep shared-phrase-words '(or null (integer 4)))
             (source-fail path ":shared-phrase-words needs an integer of at least 4")))
+        (with-source-error-form (shared-phrase-chars)
+          (unless (or (not (loop for key in options by #'cddr thereis (eq key :shared-phrase-chars)))
+                      (typep shared-phrase-chars '(integer 4)))
+            (source-fail path ":shared-phrase-chars needs an integer of at least 4")))
         (with-source-error-form (actions) (unless (keyword-set-p actions) (source-fail path ":actions needs a list of distinct keywords")))
         (let* ((valid-scope (lambda (scope)
                               (or (and (keywordp scope) (member scope actions))
@@ -820,7 +829,9 @@ macOS and Windows file systems do")))
                       :unique-sentence-words unique-sentence-words
                       :max-sentence-words max-sentence-words
                       :similar-sentence-percent similar-sentence-percent
+                      :similar-sentence-chars similar-sentence-chars
                       :shared-phrase-words shared-phrase-words
+                      :shared-phrase-chars shared-phrase-chars
                       :label-sets (with-source-error-form (label-sets) (parse-label-sets path label-sets))
                       :actions actions
                       :exhaustive (mapcar (lambda (entry) (if (consp entry) entry

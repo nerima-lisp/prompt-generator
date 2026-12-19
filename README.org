@@ -44,6 +44,7 @@ The package is =prompt-generator.packages.${system}.default=, for =x86_64-linux=
 #+begin_src sh
 nix develop          # SBCL with CL_SOURCE_REGISTRY already set
 nix run .#test       # run the test suite
+cpuslot -- nix develop --command sbcl --script t/bilingual-mutation-check.lisp # run bilingual mutation checks
 nix flake check      # tests + executable + formatting + docs, the same gate CI uses
 nix fmt              # format Nix sources (treefmt)
 #+end_src
