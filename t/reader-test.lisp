@@ -1,7 +1,8 @@
 (in-package #:prompt-generator/test)
 
 (describe "parse-form"
-  (it-each (("https://example.org/)x(") ("http://") ("https:///path")
+  (it-each (("https://example.org/)x(") ("https://example.org/a>b")
+            ("http://") ("https:///path")
             ("http://?query") ("https://#anchor"))
       "rejects an invalid URL ~A in both links and principles"
       (url)
